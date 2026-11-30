@@ -65,11 +65,22 @@ export function recordRoutineResult(id: string, revision: number, userId: string
 
   const paused = db.transaction(() => {
     const routine = db.prepare(`UPDATE routines SET consecutive_failures=consecutive_failures+1
-      WHERE id=? AND run_revision=? AND enabled=1 RETURNING consecutive_failures, bot_id, name`)
-      .get(id, revision) as { consecutive_failures: number; bot_id: string; name: string } | undefined;
+      WHERE id=? AND run_revision=? AND enabled=1 RETURNING consecutive_failures, bot_id, name, schedule`)
+      .get(id, revision) as { consecutive_failures: number; bot_id: string; name: string; schedule: string } | undefined;
     if (!routine || routine.consecutive_failures < FAILURE_LIMIT) return;
-    db.prepare('UPDATE routines SET enabled=0, run_revision=run_revision+1 WHERE id=?').run(id);
     const lastError = /[.!?]$/.test(error) ? error : `${error}.`;
+    if (routine.schedule.startsWith('event:')) {
+      // An external source keeps its own cursor and retries until the hook accepts.
+      // Pausing would turn every later delivery into a 404 and stall that source
+      // indefinitely, so event routines stay on and warn once per failure streak.
+      if (routine.consecutive_failures === FAILURE_LIMIT) {
+        db.prepare('UPDATE bots SET unread=unread+1 WHERE id=?').run(routine.bot_id);
+        appendRow(routine.bot_id, 'notice', { type: 'notice', tone: 'warn',
+          text: `${routine.name} failed ${FAILURE_LIMIT} runs in a row: ${lastError} It stays on so new events keep arriving; check the Agent.` });
+      }
+      return;
+    }
+    db.prepare('UPDATE routines SET enabled=0, run_revision=run_revision+1 WHERE id=?').run(id);
     appendRow(routine.bot_id, 'notice', { type: 'notice', tone: 'warn',
       text: `Paused ${routine.name} after ${FAILURE_LIMIT} failed runs: ${lastError} Turn it back on in Manage.` });
     return routine;

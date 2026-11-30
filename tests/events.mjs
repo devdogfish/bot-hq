@@ -397,7 +397,7 @@ test('archived Bots and rooms cannot accept events', () => {
   assert.equal(db.prepare("SELECT 1 FROM seen_events WHERE event_id IN ('mail:archived','mail:room')").get(), undefined);
 });
 
-test('event turns respect routine re-enable revisions and auto-pause after failures', async (t) => {
+test('event turns respect routine re-enable revisions and stay on after failures', async (t) => {
   let submissions = 0;
   t.mock.method(globalThis, 'fetch', async (input) => {
     const url = new URL(input);
@@ -421,7 +421,12 @@ test('event turns respect routine re-enable revisions and auto-pause after failu
     assert.equal(submissions, n);
   }
   assert.deepEqual(db.prepare('SELECT enabled, consecutive_failures FROM routines WHERE id=?').get('rt2'), {
-    enabled: 0, consecutive_failures: 3,
+    enabled: 1, consecutive_failures: 3,
   });
-  assert.deepEqual(enqueueEvent('bot', 'other', event('failure-4')), { status: 'not_found' });
+  assert.deepEqual(enqueueEvent('bot', 'other', event('failure-4')), { status: 'accepted' });
+  await until(() => !isBotBusy('bot'));
+  assert.equal(submissions, 4);
+  assert.deepEqual(listRows('bot').map(({ body }) => body).filter(({ tone }) => tone === 'warn').map(({ text }) => text), [
+    'Other inbox failed 3 runs in a row: fixture failure. It stays on so new events keep arriving; check the Agent.',
+  ]);
 });
