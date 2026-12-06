@@ -11,6 +11,7 @@ import type { ActivityKind } from '../types.js';
 import { OWNER_EMAIL_TOOL } from './owner-email-policy.js';
 import { SECURE_INPUT_KINDS, SECURE_INPUT_TOOL } from '../secure-input.js';
 import { REACT_TOOL, REACT_TOOL_DESCRIPTION, REACT_TOOL_PARAMETERS, reactToMessage } from './reactions.js';
+import { isChiefOfStaff, isPersonalAssistant } from './personal-assistant.js';
 
 export interface ToolCtx {
   userId: string;
@@ -40,8 +41,13 @@ interface ToolDef {
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
+/** A Bot by its exact name, else by a first name only one active Bot has ("James" for "James Diaz"). */
 function botByName(userId: string, name: string) {
-  return db.prepare('SELECT * FROM bots WHERE user_id=? AND lower(name)=lower(?)').get(userId, name.trim()) as any;
+  const exact = db.prepare('SELECT * FROM bots WHERE user_id=? AND lower(name)=lower(?)').get(userId, name.trim()) as any;
+  if (exact || !name.trim() || /\s/.test(name.trim())) return exact;
+  const first = (db.prepare("SELECT * FROM bots WHERE user_id=? AND archived_at IS NULL AND lower(name) LIKE lower(?) || ' %'")
+    .all(userId, name.trim()) as any[]);
+  return first.length === 1 ? first[0] : undefined;
 }
 
 /** Live X research through xAI's search tool. Returns the answer text followed by the posts it cites. */
@@ -262,6 +268,9 @@ export const TOOLS: ToolDef[] = [
       if (target.kind === 'room') return { output: `"${target.name}" is a group chat; use post_to_group instead.` };
       if (ctx.depth >= 3) return { output: 'Too many hops between bots; answer the user directly instead.' };
       if (target.paused) return { output: `${target.name} is paused. Ask the user to resume it before handing off work.` };
+      if (isPersonalAssistant(target.id) && !isChiefOfStaff(ctx.botId)) {
+        return { output: `${target.name} is the Owner's private assistant. Only Trevor, the Chief of Staff, can hand him work.` };
+      }
       if (!ctx.enqueueBotMessage(ctx.botId, target.id, String(a.message), ctx.depth + 1)) {
         return { output: `${target.name} is undergoing maintenance. Try again shortly.` };
       }

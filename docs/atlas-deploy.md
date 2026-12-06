@@ -374,6 +374,8 @@ James Diaz is the Owner's Personal Assistant and his own Agent ([Quantself ADR 0
 
 Set `HQ_PERSONAL_BOT_ID` to James's record ID and `HQ_PERSONAL_GATEWAY_ORIGIN` to his exact gateway origin. Bot HQ gives that record only the personal tools, and only while no other Bot uses the same gateway and his record is not one of the business Agents in `HQ_OWNER_EMAIL_TARGETS`. Use his record's own MCP URL in James's managed config.
 
+Set `HQ_CHIEF_OF_STAFF_BOT_ID` to Trevor's record ID (Quantself ADR 0083). Trevor is then the one Bot whose `send_to_bot` reaches James; every other Bot is refused. Such a turn is a coworker's request: James can read mail, stage replies for the Owner's approval card and capture To-Dos and Appointments, but changes no mailbox state, and his only Bot tool is `send_to_bot` back to Trevor. Unset, James stays reachable only by the Owner.
+
 The Owner enables Gmail API in a Google Cloud project and downloads a Desktop OAuth client JSON. On the Owner's Mac, use a private directory and run the consent helper with the chosen mailbox and a new output file. Review the two Gmail scopes in the browser. The helper verifies the account and writes root-stageable settings without displaying tokens.
 
 ```sh

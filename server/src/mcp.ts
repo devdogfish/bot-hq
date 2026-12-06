@@ -5,7 +5,7 @@ import { claimToolRow, enqueueBotMessage, markSilent, noteToolOutcome, personalT
 import { toolMap, TOOLS, type ToolCtx } from './agent/tools.js';
 import { OWNER_EMAIL_TOOL } from './agent/owner-email-policy.js';
 import { ownerEmailRole } from './agent/owner-email.js';
-import { isPersonalAssistant, personalAssistantPaired, personalToolList, PERSONAL_TOOLS } from './agent/personal-assistant.js';
+import { isPersonalAssistant, personalAssistantPaired, personalToolList, PERSONAL_REPORT_TOOL, PERSONAL_TOOLS } from './agent/personal-assistant.js';
 import { JOBS_MONITOR_TOOL, jobsMonitorCommand } from './jobs-monitor.js';
 import { SECURE_INPUT_TOOL } from './secure-input.js';
 import { REACT_TOOL, REACT_TOOL_DESCRIPTION, REACT_TOOL_PARAMETERS, reactToMessage } from './agent/reactions.js';
@@ -35,6 +35,7 @@ async function callTool(botId: string | null, rawName: string, args: any): Promi
   if (bot.paused) return text(PAUSED, true);
   if (rawName === JOBS_MONITOR_TOOL) return text(JSON.stringify(jobsMonitorCommand(botId, args)));
   if (isPersonalAssistant(botId)) {
+    if (rawName.toLowerCase() === PERSONAL_REPORT_TOOL.name) return reportToChiefOfStaff(botId, bot.user_id, args);
     if (rawName.toLowerCase() === REACT_TOOL) {
       if (!personalAssistantPaired(botId)) return text(JSON.stringify({ status: 'unavailable' }));
       const r = reactToMessage(botId, String(args?.reaction ?? ''), typeof args?.message_text === 'string' ? args.message_text : undefined);
@@ -75,6 +76,28 @@ async function callTool(botId: string | null, rawName: string, args: any): Promi
   }
 }
 
+/** The Chief of Staff's record, when one is configured (Quantself ADR 0083). */
+function chiefOfStaff() {
+  const id = process.env.HQ_CHIEF_OF_STAFF_BOT_ID;
+  const row = id ? getBotRow(id) : undefined;
+  return row && row.archived_at == null && row.kind !== 'room' ? row : undefined;
+}
+
+/** James's one way to message a Bot: back to Trevor, under his own name or first name. */
+function reportToChiefOfStaff(botId: string, userId: string, args: any): CallResult {
+  const target = chiefOfStaff();
+  const asked = String(args?.bot_name ?? '').trim().toLowerCase();
+  const message = String(args?.message ?? '').trim();
+  if (!target || target.user_id !== userId) return text('You can only message Trevor, and he is not set up.', true);
+  const name = String(target.name).toLowerCase();
+  if (asked !== name && asked !== name.split(/\s+/)[0]) return text(`You can only message ${target.name}.`, true);
+  if (!message) return text('Write the message for Trevor.', true);
+  const depth = turnDepth(botId);
+  if (depth >= 3) return text('Too many hops between bots; answer the Owner directly instead.', true);
+  if (!enqueueBotMessage(botId, target.id, message, depth + 1)) return text(`${target.name} can't take a message right now.`, true);
+  return text(`Sent to ${target.name}. His reply will come back to you as a message.`);
+}
+
 const rpcError = (id: unknown, code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 
 /** Answer one JSON-RPC message; null for notifications (they get no answer). */
@@ -104,7 +127,8 @@ async function handle(msg: any, botId: string | null): Promise<object | null> {
     case 'tools/list':
       if (botId && getBotRow(botId)?.paused) return rpcError(id, -32002, PAUSED);
       if (botId && isPersonalAssistant(botId)) {
-        return { jsonrpc: '2.0', id, result: { tools: personalAssistantPaired(botId) ? [...personalToolList(), PERSONAL_REACT_TOOL] : [] } };
+        const report = chiefOfStaff() ? [PERSONAL_REPORT_TOOL] : [];
+        return { jsonrpc: '2.0', id, result: { tools: personalAssistantPaired(botId) ? [...personalToolList(), PERSONAL_REACT_TOOL, ...report] : [] } };
       }
       return { jsonrpc: '2.0', id, result: { tools: TOOLS
         .filter((t) => t.name !== OWNER_EMAIL_TOOL || ownerEmailRole(botId))

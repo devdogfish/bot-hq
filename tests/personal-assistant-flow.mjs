@@ -63,7 +63,7 @@ test('a private James turn gates Gmail, captures scoped facts, and requires exac
   }
   const { bots: [tyler] } = await request('/bots');
   const { bot: other } = await request('/bots', 'POST', { name: 'Stacy' });
-  const { bot: personal } = await request('/bots', 'POST', { name: 'James' });
+  const { bot: personal } = await request('/bots', 'POST', { name: 'James Diaz' });
   db.prepare('UPDATE bots SET hermes_url=?,hermes_key=? WHERE id=?')
     .run(gateway, 'test-personal-gateway', personal.id);
   process.env.HQ_OWNER_EMAIL_TARGETS = JSON.stringify({ tyler: tyler.id, stacy: other.id });
@@ -138,7 +138,7 @@ test('a private James turn gates Gmail, captures scoped facts, and requires exac
     assert.match(await call('read_personal_gmail', message, bot.id), /Unknown/);
   }
   assert(!(await rpc(personal.id, 'tools/list')).tools.some(({ name }) => name === 'send_to_bot'));
-  assert.match(await call('send_to_bot', {}), /Unknown/);
+  assert.match(await call('send_to_bot', { bot_name: 'Tyler', message: 'hi' }), /only message Trevor/);
   // Tool policy: business Agents get no personal tools; James gets only personal tools plus tapbacks.
   const personalNames = new Set(PERSONAL_TOOLS.map(({ name }) => name));
   const toolNames = async (botId) => (await rpc(botId, 'tools/list')).tools.map(({ name }) => name);
@@ -299,4 +299,72 @@ test('James is ready only on his own gateway, outside the business Agents', asyn
     process.env.HQ_OWNER_EMAIL_TARGETS = targets;
   }
   assert.equal(personalAssistantPaired(personal), true);
+});
+
+test('Trevor alone hands James personal work; James reads but changes no mail and reports only to Trevor (ADR 0083)', async (t) => {
+  const hq = new Hono();
+  hq.route('/api', api);
+  hq.route('/mcp', mcpApi);
+  const headers = { 'content-type': 'application/json' };
+  const login = await hq.request('/api/auth/dev', { method: 'POST', headers, body: JSON.stringify({ email: 'tester@example.net' }) });
+  headers.cookie = login.headers.get('set-cookie').split(';')[0];
+  const request = async (path, method = 'GET', body) => (await hq.request('/api' + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+  })).json();
+  const personal = process.env.HQ_PERSONAL_BOT_ID;
+  const { bots } = await request('/bots');
+  const stacy = bots.find(({ name }) => name === 'Stacy');
+  const { bot: trevor } = await request('/bots', 'POST', { name: 'Trevor' });
+  process.env.HQ_CHIEF_OF_STAFF_BOT_ID = trevor.id;
+  t.after(() => delete process.env.HQ_CHIEF_OF_STAFF_BOT_ID);
+  process.env.HQ_PERSONAL_GMAIL_MAILBOX_ACTIONS = '1';
+  t.after(() => delete process.env.HQ_PERSONAL_GMAIL_MAILBOX_ACTIONS);
+  const changes = [];
+  t.mock.method(PersonalGmail.prototype, 'read', async (id) => ({ id, from: 'friend@example.net', subject: 'Dinner', date: '1 Dec 2026', threadId: 't', text: 'Dinner Friday?', bodyStatus: 'plain_text', reply: null }));
+  t.mock.method(PersonalGmail.prototype, 'changeMessage', async (...args) => { changes.push(args); return 'changed'; });
+  let stream;
+  let instructions;
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    if (url.origin !== gateway) return Response.json({ error: 'offline' }, { status: 503 });
+    if (url.pathname === '/v1/models') return Response.json({ data: [{ id: 'james' }] });
+    if (url.pathname === '/v1/runs' && options.method === 'POST') {
+      instructions = JSON.parse(options.body).instructions;
+      return Response.json({ run_id: 'handoff-1' });
+    }
+    if (url.pathname === '/v1/runs/handoff-1/events') return new Response(new ReadableStream({ start(c) { stream = c; } }));
+    return Response.json({ run_id: 'handoff-1', session_id: 'handoff-session' });
+  });
+  async function call(botId, name, args) {
+    const res = await hq.request('/mcp/' + botId, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + mcpToken(botId) },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    return (await res.json()).result.content[0].text;
+  }
+  const list = async (botId) => (await (await hq.request('/mcp/' + botId, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + mcpToken(botId) },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  })).json()).result.tools.map(({ name }) => name);
+  assert((await list(personal)).includes('send_to_bot'));
+
+  assert.match(await call(stacy.id, 'send_to_bot', { bot_name: 'James', message: 'Book my dinner' }), /Only Trevor/);
+  assert.equal(stream, undefined, 'a business Agent woke James');
+  assert.match(await call(trevor.id, 'send_to_bot', { bot_name: 'James', message: 'The Owner asks: any dinner invites this week?' }), /Sent to James/);
+  await until(() => stream);
+  assert.match(instructions, /Trevor, the Owner’s Chief of Staff, handed you this request/);
+  const handed = (await request('/bots/' + personal + '/rows')).rows.at(-1).body;
+  assert.deepEqual(handed.from, { kind: 'bot', id: trevor.id, name: 'Trevor' });
+
+  assert.match(await call(personal, 'read_personal_gmail', { messageId: 'm1' }), /Dinner Friday/);
+  assert.deepEqual(JSON.parse(await call(personal, 'change_personal_gmail_message', { messageId: 'm1', action: 'archive' })), { status: 'unavailable' });
+  assert.deepEqual(changes, []);
+  assert.match(await call(personal, 'send_to_bot', { bot_name: 'Stacy', message: 'hi' }), /only message Trevor/);
+  assert.match(await call(personal, 'send_to_bot', { bot_name: 'trevor', message: 'One invite: dinner Friday.' }), /Sent to Trevor/);
+  const reported = await until(async () => (await request('/bots/' + trevor.id + '/rows')).rows
+    .find(({ body }) => body.type === 'message' && body.from?.id === personal)?.body);
+  assert.equal(reported.text, 'One invite: dinner Friday.');
+  stream.enqueue(new TextEncoder().encode('event: run.completed\ndata: {}\n\n'));
+  stream.close();
+  await until(() => !isBotBusy(personal));
 });

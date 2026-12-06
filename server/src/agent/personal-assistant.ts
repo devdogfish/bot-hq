@@ -62,6 +62,24 @@ export function isPersonalAssistant(botId: string | null) {
 }
 
 /**
+ * Trevor, the Chief of Staff, runs the Owner's life and business (Quantself ADR 0083): he is the one Bot
+ * that may hand James personal work, and the only one James can report back to. Such a turn is a
+ * coworker's request, never the Owner's instruction, so it gets no mailbox changes.
+ */
+export function isChiefOfStaff(botId: string | null) {
+  return !!botId && !!process.env.HQ_CHIEF_OF_STAFF_BOT_ID && botId === process.env.HQ_CHIEF_OF_STAFF_BOT_ID;
+}
+
+export const PERSONAL_REPORT_TOOL = {
+  name: 'send_to_bot',
+  description: 'Report back to Trevor, the Owner’s Chief of Staff, on a request he handed you: done, blocked, or a question. Trevor is the only Bot you can message. Keep message text, addresses and other personal details out.',
+  inputSchema: {
+    type: 'object', properties: { bot_name: { type: 'string' }, message: { type: 'string' } },
+    required: ['bot_name', 'message'], additionalProperties: false,
+  },
+};
+
+/**
  * James, the Personal Assistant, is his own Agent (Quantself ADR 0060). His record is ready when it
  * uses its own isolated gateway, belongs to the Owner who owns the business Agents, and is not one
  * of them. No other Bot may share his gateway.
