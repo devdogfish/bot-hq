@@ -13,6 +13,7 @@ import { instructionsFor } from './prompt.js';
 import { activityFor, appToolName } from './tools.js';
 import { classifyOwnerEmailRequest, OWNER_EMAIL_TOOL, ownerEmailContent, ownerEmailProposalId } from './owner-email-policy.js';
 import { dispatchEmail, dispatchOwnerEmail, ownerEmailRole } from './owner-email.js';
+import { withMessagesDigest } from '../messages-digest.js';
 import { ownerEmailEnvelope, type OwnerEmailPacket, type OwnerEmailRole } from './owner-email-transport.js';
 import { callPersonalTool, isChiefOfStaff, isPersonalAssistant, newPersonalReadState, personalAssistantPaired,
   personalGmail, PERSONAL_REPLY_TOOL, PERSONAL_DELETE_TOOL } from './personal-assistant.js';
@@ -790,6 +791,7 @@ async function runTurn(botId: string, trigger: Trigger, pauseRevision: number) {
     if (ctrl.signal.aborted) throw new Error('interrupted');
 
     let input = triggerText(trigger);
+    if (trigger.type === 'routine') input = await withMessagesDigest(input);
     if (secureNotices.length) {
       const note = `[System notice] Owner secure input results: ${JSON.stringify(secureNotices)}`;
       input = input ? [note, input].join('\n\n') : note;

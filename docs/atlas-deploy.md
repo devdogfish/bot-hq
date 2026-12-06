@@ -287,6 +287,10 @@ Register Sam, Stacy and Tyler per the [Agent hand-off](remote-agents.md).
 Download the per-bot MCP settings and deliver them through the approved Agent
 configuration workflow. Use the HTTPS MCP endpoint on port 8787.
 
+## Messages digest in routines
+
+A routine prompt that contains `{{messages-digest}}` gets the Owner's daily Messages digest from Quantself (Quantself ADR 0084, #1256) in its place, fenced as untrusted data. Set `HQ_MESSAGES_DIGEST_URL` to the Quantself origin and `HQ_MESSAGES_DIGEST_KEY` to a Quantself key with only `messages:digest` access. Without a digest, or when Quantself fails, the routine runs with a one-line note and the service logs a warning. Trevor's end-of-day summary uses it; the Mail Clerk writes the digest after 5:45 p.m. Halifax, so that routine runs at 6:00 p.m.
+
 ## Monitor Agent gateways
 
 Set `HQ_AGENT_HEALTH_TARGETS` in `runtime.env` to comma-separated
