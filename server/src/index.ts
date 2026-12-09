@@ -15,7 +15,7 @@ import { initRooms } from './agent/rooms.js';
 import { checkinsApi } from './routes-proactive.js';
 import { roomsApi } from './routes-rooms.js';
 import { enqueue, expireStaleApprovals, isBotBusy } from './agent/loop.js';
-import { desSelfTest } from './lib/des.js';
+import { desSelfTest } from '@quantself/agent-screen/desktop/relay';
 import { configApi } from './routes-config.js';
 import { secureInputApi } from './routes-secure-input.js';
 import { mcpApi } from './mcp.js';

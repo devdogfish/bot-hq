@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import type RFBType from '@novnc/novnc';
 import type { Bot } from '@shared/types';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { botVars } from '../lib/colors';
@@ -7,10 +6,9 @@ import { screenSize } from '../lib/computer';
 import { configApi } from '../lib/configApi';
 import { useSelectedBot, useStore } from '../store';
 import { Icon } from './Icon';
-import { isMacPlatform, MAC_KEYBOARD_LOCK_CODES, pasteChord, readCmdAsCtrl, releaseHeld, translateKeyDown, translateKeyUp, writeCmdAsCtrl, type KeyStroke } from './computer-keys';
+import { EMPTY_FRAME, isMacPlatform, MAC_KEYBOARD_LOCK_CODES, pixelGrid, readCmdAsCtrl, ScreenStream, translateKeyDown, translateKeyUp, writeCmdAsCtrl, type DesktopStreamOwner, type Placement, type StreamFrame, type StreamListener } from '@quantself/agent-screen/desktop';
 
 export type ScreenMode = 'watch' | 'control';
-type Conn = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 type Phase = 'live' | 'switching' | 'waking' | 'idle' | 'paused' | 'error';
 
 interface ScreenProps {
@@ -30,305 +28,23 @@ interface ScreenProps {
 const WATCH_GRACE_MS = 60_000;
 
 type ScreenRegistration = NonNullable<ReturnType<typeof useStore.getState>['computer']>['screens'][number];
-type Placement = { target: HTMLElement; native: boolean; dpr: number; pan: boolean };
-type StreamFrame = {
-  conn: Conn;
-  clipped: boolean;
-  snapshot: HTMLCanvasElement | null;
-  size?: { width: number; height: number };
-};
-type StreamListener = (frame: StreamFrame) => void;
-const EMPTY_FRAME: StreamFrame = { conn: 'idle', clipped: false, snapshot: null };
-
-function pixelGrid(dpr: number) {
-  // Compositors can snap the clipping layer to CSS pixels before scaling it.
-  // Use the nearest grid shared by CSS and device pixels at common zoom levels.
-  for (let step = 1; step <= 20; step++) {
-    const pixels = step * dpr;
-    if (Math.abs(pixels - Math.round(pixels)) < 0.001) return step;
-  }
-  return 1 / dpr;
-}
-
-// noVNC 1.7 exposes clipping and scaling flags, but delegates pixel geometry and
-// framebuffer presentation to its Display. Keep that version-specific integration here.
-type NoVnc = RFBType & {
-  dragViewport: boolean;
-  clippingViewport: boolean;
-  _screen: HTMLElement;
-  _display: {
-    _backbuffer: HTMLCanvasElement;
-    width: number;
-    height: number;
-    absX(x: number): number;
-    absY(y: number): number;
-    viewportChangePos(x: number, y: number): void;
-    flush(): Promise<void>;
-  };
-  _screenSize(): { w: number; h: number };
-  _FBU: { width: number; height: number };
-  _keyboard: { _keyDownList: Record<string, number> } | null;
-  sendKey(keysym: number, code: string, down?: boolean): void;
-  clipboardPasteFrom(text: string): void;
-  _handleDataRect(): boolean;
-  _framebufferUpdate(): boolean;
-  _resize(width: number, height: number): void;
-};
-
-class ScreenStream {
-  private readonly host = document.createElement('div');
-  private rfb: NoVnc | null = null;
-  private generation = 0;
-  private painted = false;
-  private handshaken = false;
-  private conn: Conn = 'idle';
-  private placement: Placement | null = null;
-  private listener: StreamListener | null = null;
-  /** Text the Agent copied while the Owner drives; control streams only. */
-  onClipboard: ((text: string) => void) | null = null;
-
-  constructor(
-    private readonly entry: ScreenEntry,
-    private readonly mode: ScreenMode,
-  ) {
-    Object.assign(this.host.style, { transformOrigin: 'top left', overflow: 'hidden' });
-  }
-
-  get attached() {
-    return this.placement !== null;
-  }
-
-  attach(placement: Placement, listener: StreamListener) {
-    this.placement = placement;
-    this.listener = listener;
-    placement.target.append(this.host);
-    this.layout(placement);
-    this.publish();
-  }
-
-  layout(placement: Placement) {
-    this.placement = placement;
-    const { native, dpr, pan } = placement;
-    this.host.style.width = this.host.style.height = `${dpr * 100}%`;
-    this.host.style.transform = dpr === 1 ? 'none' : `scale(${1 / dpr})`;
-    const rfb = this.rfb;
-    if (!rfb) return;
-    rfb.scaleViewport = !native;
-    rfb.clipViewport = native;
-    this.updateInput(native && rfb.clippingViewport, pan);
-  }
-
-  private updateInput(clipped: boolean, pan: boolean) {
-    const rfb = this.rfb;
-    if (!rfb) return;
-    const watch = this.mode === 'watch';
-    rfb.dragViewport = clipped && (watch || pan);
-    // noVNC treats a drag below its movement threshold as a click.
-    const viewOnly = watch || (clipped && pan);
-    if (rfb.viewOnly !== viewOnly) {
-      // noVNC's setter blocks sendKey before it ungrabs, so its own key release never reaches the Agent.
-      if (viewOnly) this.releaseKeys();
-      rfb.viewOnly = viewOnly;
-    }
-    rfb.focusOnClick = !viewOnly;
-  }
-
-  detach(listener: StreamListener) {
-    if (this.listener !== listener) return;
-    if (this.mode === 'watch') this.capture();
-    this.listener = null;
-    this.placement = null;
-    this.host.remove();
-    if (this.rfb) {
-      this.rfb.clipViewport = false;
-      this.rfb.scaleViewport = false;
-    }
-  }
-
-  start(retryFailed = false) {
-    if (this.conn === 'idle' || (retryFailed && (this.conn === 'disconnected' || this.conn === 'error'))) {
-      this.reconnect();
-    }
-  }
-
-  focus() {
-    this.rfb?.focus();
-  }
-
-  /** Codes noVNC holds down on the remote end. */
-  held(): ReadonlySet<string> {
-    return new Set(Object.keys(this.rfb?._keyboard?._keyDownList ?? {}));
-  }
-
-  sendKeys(keys: readonly KeyStroke[]) {
-    const rfb = this.rfb;
-    if (!rfb) return;
-    for (const [keysym, code, down] of keys) rfb.sendKey(keysym, code, down);
-  }
-
-  releaseKeys(options?: { exceptModifiers?: boolean }) {
-    const rfb = this.rfb;
-    const held = rfb?._keyboard?._keyDownList;
-    if (rfb && held) releaseHeld(held, (keysym, code, down) => rfb.sendKey(keysym, code, down), options);
-  }
-
-  /** Give the Agent the Owner's text, then paste it there with Ctrl+V. */
-  paste(text: string | null) {
-    const rfb = this.rfb;
-    if (!rfb) return;
-    // Same socket, in order. Xvnc answers the app's selection request once noVNC provides the text.
-    if (text) rfb.clipboardPasteFrom(text);
-    this.sendKeys(pasteChord(this.held()));
-  }
-
-  reconnect() {
-    if (this.mode === 'watch' && this.entry.control.attached) return;
-    this.stop();
-    const generation = this.generation;
-    this.conn = 'connecting';
-    this.publish();
-    void import('@novnc/novnc').then(({ default: RFB }) => {
-      if (generation !== this.generation) return;
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const url = `${proto}://${location.host}/api/bots/${this.entry.botId}/screen?mode=${this.mode}`;
-      const rfb = new RFB(this.host, url, { shared: true }) as NoVnc;
-      this.rfb = rfb;
-      const watch = this.mode === 'watch';
-      // Trade some JPEG quality for smaller updates and use fast compression while driving.
-      rfb.qualityLevel = watch ? 8 : 6;
-      rfb.compressionLevel = watch ? 2 : 1;
-      if (!watch) rfb.showDotCursor = true;
-      rfb.viewOnly = watch;
-      rfb.resizeSession = false;
-      rfb.background = 'transparent';
-      rfb.focusOnClick = this.mode === 'control';
-
-      // The host lays out in remote/device pixels and is transformed into CSS pixels.
-      // noVNC's pointer events arrive in CSS pixels, so invert that transform for input.
-      const display = rfb._display;
-      const absX = display.absX.bind(display);
-      const absY = display.absY.bind(display);
-      const moveViewport = display.viewportChangePos.bind(display);
-      display.absX = (x) => absX(x * (this.placement?.dpr ?? 1));
-      display.absY = (y) => absY(y * (this.placement?.dpr ?? 1));
-      display.viewportChangePos = (x, y) => {
-        const dpr = rfb.dragViewport ? this.placement?.dpr ?? 1 : 1;
-        moveViewport(x * dpr, y * dpr);
-      };
-      rfb._screenSize = () => {
-        const { clientWidth, clientHeight } = rfb._screen;
-        if (this.placement?.native) return { w: clientWidth, h: clientHeight };
-        return { w: Math.min(clientWidth, display.width), h: Math.min(clientHeight, display.height) };
-      };
-
-      // A protocol connection can precede the first image, especially for queued decoders.
-      // Keep the snapshot visible until a decoded frame has populated the framebuffer.
-      const resize = rfb._resize.bind(rfb);
-      rfb._resize = (width, height) => {
-        resize(width, height);
-        if (this.painted) this.publish();
-      };
-      let hasPixels = false;
-      const decode = rfb._handleDataRect.bind(rfb);
-      rfb._handleDataRect = () => {
-        const complete = decode();
-        if (complete && rfb._FBU.width > 0 && rfb._FBU.height > 0) hasPixels = true;
-        return complete;
-      };
-      const update = rfb._framebufferUpdate.bind(rfb);
-      rfb._framebufferUpdate = () => {
-        const complete = update();
-        if (complete && hasPixels) {
-          void display.flush().then(() => {
-            if (this.rfb !== rfb || !this.handshaken || this.painted) return;
-            rfb._handleDataRect = decode;
-            rfb._framebufferUpdate = update;
-            this.painted = true;
-            if (watch) this.capture();
-            this.conn = 'connected';
-            this.publish();
-          }).catch(() => {});
-          hasPixels = false;
-        }
-        return complete;
-      };
-
-      rfb.addEventListener('connect', () => {
-        if (this.rfb !== rfb) return;
-        this.handshaken = true;
-      });
-      rfb.addEventListener('clippingviewport', () => {
-        if (this.rfb !== rfb) return;
-        this.updateInput(rfb.clippingViewport, this.placement?.pan ?? false);
-        this.publish();
-      });
-      rfb.addEventListener('disconnect', (event) => {
-        if (this.rfb !== rfb) return;
-        this.capture();
-        this.handshaken = false;
-        this.conn = (event as CustomEvent<{ clean: boolean }>).detail?.clean ? 'disconnected' : 'error';
-        this.publish();
-      });
-      rfb.addEventListener('clipboard', (event) => {
-        if (this.rfb !== rfb || this.mode !== 'control') return;
-        const text = (event as CustomEvent<{ text: string }>).detail?.text;
-        if (text) this.onClipboard?.(text);
-      });
-      rfb.addEventListener('securityfailure', () => {
-        if (this.rfb !== rfb) return;
-        this.conn = 'error';
-        this.publish();
-      });
-      if (this.placement) this.layout(this.placement);
-    }).catch(() => {
-      if (generation !== this.generation) return;
-      this.conn = 'error';
-      this.publish();
-    });
-  }
-
-  stop() {
-    // Leave nothing held on the Agent's desktop when control ends.
-    this.releaseKeys();
-    this.capture();
-    this.generation++;
-    const rfb = this.rfb;
-    this.rfb = null;
-    this.painted = false;
-    this.handshaken = false;
-    this.conn = 'idle';
-    rfb?.disconnect();
-  }
-
-  capture() {
-    const buffer = this.rfb?._display._backbuffer;
-    if (!this.painted || !buffer?.width || !buffer.height) return;
-    const snapshot = document.createElement('canvas');
-    snapshot.width = buffer.width;
-    snapshot.height = buffer.height;
-    snapshot.getContext('2d')?.drawImage(buffer, 0, 0);
-    this.entry.snapshot = snapshot;
-  }
-
-  private publish() {
-    const buffer = this.rfb?._display._backbuffer;
-    const image = this.painted && buffer?.width && buffer.height ? buffer : this.entry.snapshot;
-    this.listener?.({
-      conn: this.conn,
-      clipped: !!this.rfb?.clippingViewport,
-      snapshot: this.entry.snapshot,
-      size: image ? { width: image.width, height: image.height } : undefined,
-    });
-  }
-}
-
-class ScreenEntry {
+class ScreenEntry implements DesktopStreamOwner {
   readonly watch = new ScreenStream(this, 'watch');
   readonly control = new ScreenStream(this, 'control');
   snapshot: HTMLCanvasElement | null = null;
   timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(readonly botId: string, readonly registration: ScreenRegistration) {}
+
+  url(mode: ScreenMode) {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    return `${proto}://${location.host}/api/bots/${this.botId}/screen?mode=${mode}`;
+  }
+
+  /** Watch stays down while the Owner drives; control already shows the screen. */
+  suspended(mode: ScreenMode) {
+    return mode === 'watch' && this.control.attached;
+  }
 
   retain() {
     clearTimeout(this.timer);

@@ -66,48 +66,12 @@ fill result leaves the filled field readable through shared browser controls.
 
 ## Benchmark the screen
 
-From the Bot HQ checkout, install dependencies with `npm ci`. Set
-`OWNER_SESSION_COOKIE` to the full Owner cookie header value
-(`bothq_session=<value>`). Use HTTPS when benchmarking a remote HQ:
-
-```sh
-node scripts/screen-bench.mjs --hq-url https://hq.example.com --bot-id "$BOT_ID" --seconds 10
-```
-
-If the Agent's websockify endpoint is reachable directly, set
-`AGENT_WEBSOCKIFY_URL` to the full WebSocket URL, including any token in the
-query string. Set `VNC_PASSWORD` in the environment and run:
-
-```sh
-node scripts/screen-bench.mjs --seconds 10
-```
-
-Export credentials in the shell environment before running either command.
-`--seconds` defaults to 10. The script prints one JSON object:
-
-- `firstFrameMs` measures the time from connection start until the initial full
-  framebuffer update arrives.
-- `updatesPerSecond` counts complete incremental framebuffer updates per second.
-- `bytesPerSecond` counts incoming binary RFB payload bytes per second during
-  incremental sampling.
-- `medianRects` is the median rectangle count per incremental update, or `null`
-  when no incremental updates arrive.
-
-Add `--control` to either command to measure input latency. After the first
-frame, the benchmark moves the remote pointer between two corners without
-clicking. `inputLatencyMs` is the median time from sending input to receiving a
-complete update with a rectangle covering the destination. The run ends after
-20 samples or when `--seconds` expires, and reports `null` if no sample
-completes. The rate metrics use the elapsed sampling time in control mode.
-
-The benchmark measures RFB delivery before browser decoding and rendering. It
-advertises CopyRect, Tight, Raw and LastRect, with Tight quality 6 and
-compression 2 in watch mode or 1 in control mode. The first frame must arrive
-within 15 seconds. Use a quiet desktop for control measurements because other
-updates covering the destination can also count toward input latency.
-
-For before-and-after measurements, use the same endpoint, sample length and
-desktop activity on both runs.
+The screen viewer, relay and benchmark live in `@quantself/agent-screen`
+(Quantself repo, `packages/agent-screen`). Run the benchmark from there with
+`bun run bench:desktop`; its README documents the options, the metrics and the
+budget it checks (`bench/budget.json`). Set `OWNER_SESSION_COOKIE` to the full
+Owner cookie header value (`bothq_session=<value>`) and pass
+`--hq-url https://hq.example.com --bot-id "$BOT_ID"`.
 
 ## Paths and compatibility
 
