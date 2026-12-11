@@ -31,7 +31,7 @@ export function toBot(r: any): Bot {
     archivedAt: r.archived_at ?? null,
     paused: !!r.paused,
     draftOnlyAvailable: !!draftEngineFor(r),
-    kind: r.kind === 'room' ? 'room' : 'agent',
+    kind: r.kind === 'room' ? 'room' : r.kind === 'muse' ? 'muse' : 'agent',
     pinned: !!r.pinned,
     effort: r.effort,
     voice: r.voice ?? 'luna',

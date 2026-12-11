@@ -28,8 +28,9 @@ export interface Bot {
   draftOnlyAvailable?: boolean;
   /** The Personal Assistant (James). Kept apart from the business Agents (Quantself ADR 0060). */
   isPersonal?: boolean;
-  /** 'room' = group chat (members answer instead of the bot itself). */
-  kind?: 'agent' | 'room';
+  /** 'room' = group chat (members answer instead of the bot itself). 'muse' = Meta's Muse agent through its chat in
+   *  Quantself Messages (Quantself ADR 0115): no engine, screen, tasks or memory. */
+  kind?: 'agent' | 'room' | 'muse';
   pinned: boolean;
   effort: 'low' | 'medium' | 'high' | 'xhigh';
   /** Voice chat settings: provider-specific voice ID, speed multiplier, BCP-47 language or 'auto'. */
