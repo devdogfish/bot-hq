@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@novnc/novnc": "^1.7.0",
-    "@quantself/agent-screen": "https://qs.girke.dev/api/packages/agent-screen-0.2.0.tgz",
+    "@quantself/agent-screen": "https://qs.girke.dev/api/packages/agent-screen-0.6.1.tgz",
     "lucide-react": "1.61.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
