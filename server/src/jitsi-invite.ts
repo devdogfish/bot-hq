@@ -2,7 +2,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
-import { isPersonalAssistant } from './agent/personal-assistant.js';
 import { enqueue, isBotResetting } from './agent/loop.js';
 import { db } from './db.js';
 import { env } from './env.js';
@@ -55,7 +54,7 @@ function invitableBots(userId: string): InviteBot[] {
   const rows = db.prepare(
     "SELECT id, name, label, generation FROM bots WHERE user_id=? AND COALESCE(hidden,0)=0 AND COALESCE(kind,'agent')<>'room' AND paused=0 AND archived_at IS NULL ORDER BY is_primary DESC, created_at ASC",
   ).all(userId) as InviteBot[];
-  return rows.filter((bot) => !isPersonalAssistant(bot.id));
+  return rows;
 }
 
 export const jitsiInviteApi = new Hono<AuthVars>();

@@ -81,9 +81,8 @@ export function MessageActions({ bot, row, anchor, mode, onClose }: {
       sel?.addRange(range);
     });
   };
-  // James and the business Agents never exchange messages (Quantself ADR 0060); the server checks it too.
   const targets = bots.filter((t) => t.id !== bot.id && t.kind !== 'room' && !t.paused
-    && !isArchived(t, pendingArchive) && !!t.isPersonal === !!bot.isPersonal);
+    && !isArchived(t, pendingArchive));
   const forward = (to: Bot) => {
     api.forwardRow(row.botId, row.seq, to.id).then(onClose, (e: Error) => setError(e.message || 'Couldn’t forward it.'));
   };

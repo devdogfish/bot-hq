@@ -56,7 +56,7 @@ Agents work like trusted coworkers. They ask only before paying, sending or publ
 
 - Requests from the meeting host run straight away, like chat requests. The Agent's meeting bridge marks each turn `host` only when Jitsi reports the speaker as moderator (the signed-in Owner). `/api/meeting/tool` refuses `send_task` unless the latest gated turn came from the host. Guests can talk with the Agent but cannot give it work.
 - Hermes' own prompts for risky shell commands post an **approval card**. Unattended turns deny them.
-- Owner email that is not a plain "email me" request, and Personal Assistant Gmail replies and deletions, post a card for that one action.
+- Owner email that is not a plain "email me" request posts a card for that one action.
 - A new user message, or no answer in time, closes the card and the call returns "skipped".
 
 ## Bots working together

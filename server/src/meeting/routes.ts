@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
-import { isPersonalAssistant } from '../agent/personal-assistant.js';
 import { env } from '../env.js';
 import { botFromMcpBearer, mcpCaller } from '../lib/mcp-auth.js';
 import { getBotRow } from '../store.js';
@@ -107,7 +106,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   const request = sessionRequest.safeParse(c.get('body'));
   if (!request.success) return c.json({ error: 'Invalid meeting URL or platform' }, 400);
   const bot = c.get('bot');
-  if (bot.archived_at != null || bot.paused || bot.kind === 'room' || isPersonalAssistant(bot.id)) return c.json({ error: 'Bot unavailable' }, 409);
+  if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: 'Bot unavailable' }, 409);
   if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
 
   const fallbackVoice = defaultVoiceFor('xai');
@@ -121,7 +120,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   // In particular, /mcp/primary can be rebound while the secret is being minted.
   if (!authenticatedAs(bot.id, c.req.header('authorization'))) return c.json({ error: 'unauthenticated' }, 401);
   const current = getBotRow(bot.id) as MeetingBot | undefined;
-  if (!current || current.archived_at != null || current.paused || current.generation !== bot.generation || isPersonalAssistant(bot.id)) {
+  if (!current || current.archived_at != null || current.paused || current.generation !== bot.generation) {
     return c.json({ error: 'Bot unavailable' }, 409);
   }
 

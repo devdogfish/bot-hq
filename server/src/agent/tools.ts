@@ -11,7 +11,6 @@ import type { ActivityKind } from '../types.js';
 import { OWNER_EMAIL_TOOL } from './owner-email-policy.js';
 import { SECURE_INPUT_KINDS, SECURE_INPUT_TOOL } from '../secure-input.js';
 import { REACT_TOOL, REACT_TOOL_DESCRIPTION, REACT_TOOL_PARAMETERS, reactToMessage } from './reactions.js';
-import { isChiefOfStaff, isPersonalAssistant } from './personal-assistant.js';
 
 export interface ToolCtx {
   userId: string;
@@ -268,9 +267,6 @@ export const TOOLS: ToolDef[] = [
       if (target.kind === 'room') return { output: `"${target.name}" is a group chat; use post_to_group instead.` };
       if (ctx.depth >= 3) return { output: 'Too many hops between bots; answer the user directly instead.' };
       if (target.paused) return { output: `${target.name} is paused. Ask the user to resume it before handing off work.` };
-      if (isPersonalAssistant(target.id) && !isChiefOfStaff(ctx.botId)) {
-        return { output: `${target.name} is the Owner's private assistant. Only Trevor, the Chief of Staff, can hand him work.` };
-      }
       if (!ctx.enqueueBotMessage(ctx.botId, target.id, String(a.message), ctx.depth + 1)) {
         return { output: `${target.name} is undergoing maintenance. Try again shortly.` };
       }

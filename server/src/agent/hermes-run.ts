@@ -4,12 +4,9 @@ import type { ApprovalChoice } from '../types.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const OWNER_EMAIL_TRANSCRIPT_TOOL = 'mcp__hq__send_owner_email';
-const PERSONAL_REPLY_TRANSCRIPT_TOOL = 'mcp__hq__stage_personal_reply';
-const PERSONAL_DELETE_TRANSCRIPT_TOOL = 'mcp__hq__stage_personal_delete';
 export const SECURE_INPUT_TRANSCRIPT_TOOL = 'mcp__hq__request_secure_input';
 const TOOL_WRAPPER_END = '\n</untrusted_tool_result>';
-type TranscriptTool = typeof OWNER_EMAIL_TRANSCRIPT_TOOL | typeof PERSONAL_REPLY_TRANSCRIPT_TOOL |
-  typeof PERSONAL_DELETE_TRANSCRIPT_TOOL | typeof SECURE_INPUT_TRANSCRIPT_TOOL;
+type TranscriptTool = typeof OWNER_EMAIL_TRANSCRIPT_TOOL | typeof SECURE_INPUT_TRANSCRIPT_TOOL;
 
 export interface ApprovalPrompt {
   promptId: string;

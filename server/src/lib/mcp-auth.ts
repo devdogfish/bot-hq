@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import { db } from '../db.js';
 import { mcpToken, primaryBotId } from '../engine.js';
 import { getBotRow } from '../store.js';
-import { isPersonalAssistant } from '../agent/personal-assistant.js';
 
 function matchesToken(slug: string, token: Buffer) {
   const expected = Buffer.from(mcpToken(slug));
@@ -11,8 +10,7 @@ function matchesToken(slug: string, token: Buffer) {
 
 function callerForSlug(slug: string): { botId: string | null } | null {
   if (slug === 'primary') {
-    const botId = primaryBotId();
-    return isPersonalAssistant(botId) ? null : { botId };
+    return { botId: primaryBotId() };
   }
   return getBotRow(slug) ? { botId: slug } : null;
 }

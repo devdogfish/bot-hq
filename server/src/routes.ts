@@ -298,8 +298,6 @@ function postOwnerMessage(b: any, input: string, draftOnly = false) {
   return row;
 }
 
-const isPersonalBot = (id: string) => id === process.env.HQ_PERSONAL_BOT_ID;
-
 /** The Owner's tapback on one of an Agent's messages (one per message; 'none' clears it). */
 api.patch('/bots/:id/rows/:seq/reaction', async (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
@@ -327,7 +325,6 @@ api.post('/bots/:id/rows/:seq/forward', async (c) => {
   const to = typeof toBotId === 'string' ? ownBot(userId, toBotId) : null;
   if (!from || !to) return c.json({ error: 'not found' }, 404);
   if (from.id === to.id) return c.json({ error: 'Pick another Agent.' }, 400);
-  if (isPersonalBot(from.id) !== isPersonalBot(to.id)) return c.json({ error: 'The Personal Assistant is kept apart from the business Agents.' }, 403);
   if (to.archived_at != null) return c.json({ error: 'That Agent is archived.' }, 409);
   if (to.paused) return c.json({ error: 'That Agent is paused.' }, 409);
   if (isBotResetting(to.id)) return c.json({ error: 'Bot maintenance is already in progress.' }, 409);

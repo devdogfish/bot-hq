@@ -91,7 +91,7 @@ Owner cookie header value (`bothq_session=<value>`) and pass
 
 ## Invite Agents from Jitsi
 
-Jitsi's own **Invite people** dialog can search and invite the Owner's Agents. Bot HQ serves the directory at `GET /api/jitsi/people` and the invite service at `POST /api/jitsi/invite`. An invite posts `Join this meeting: <room URL>` into each chosen Agent's chat as the Owner, and the Agent joins with its meetings skill. Search lists only the Owner's active Agents. It leaves out rooms, paused or archived Bots and the Personal Assistant.
+Jitsi's own **Invite people** dialog can search and invite the Owner's Agents. Bot HQ serves the directory at `GET /api/jitsi/people` and the invite service at `POST /api/jitsi/invite`. An invite posts `Join this meeting: <room URL>` into each chosen Agent's chat as the Owner, and the Agent joins with its meetings skill. Search lists only the Owner's active Agents. It leaves out rooms, or paused or archived Bots.
 
 1. Set `HQ_JITSI_ORIGINS` to the exact Jitsi origins the Owner uses, comma-separated, and restart Bot HQ. Invites accept only room links on these origins, and CORS allows only them.
 2. Add to the Jitsi Meet `config.js`, using the Owner UI origin on port 443:
@@ -165,10 +165,7 @@ Use stable, source-prefixed IDs and reuse the ID when retrying. `event_id` and
 In-process services can call `enqueueEvent(botId, routineName, { event_id, summary, refs })`
 with the same schedule suffix and fields. It returns `{ status }`. The possible
 statuses are `accepted`, `duplicate`, `not_found`, `unavailable`, `invalid`, and
-`too_large`. An event added to an existing batch also returns `accepted`. The
-private Personal Assistant accepts enabled event routines through this
-in-process path. Each event turn uses its own conversation and has no Owner
-chat tool context.
+`too_large`. An event added to an existing batch also returns `accepted`.
 
 HQ stores accepted IDs in SQLite per Bot across all its routines. The first
 event opens a 100 ms collection window. Events for the same routine continue

@@ -1,6 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
-import { isPersonalAssistant } from './agent/personal-assistant.js';
 import { env } from './env.js';
 import { enqueueEvent, eventBody, maxEventBytes } from './events.js';
 
@@ -12,8 +11,6 @@ hooksApi.post('/:botId/:routine', async (c) => {
   if (!given) return c.json({ error: 'unauthenticated' }, 401);
   const expected = createHmac('sha256', env.sessionSecret).update(`hook:${botId}`).digest();
   if (!timingSafeEqual(Buffer.from(given, 'hex'), expected)) return c.json({ error: 'unauthenticated' }, 401);
-
-  if (isPersonalAssistant(botId)) return c.json({ error: 'Event routine not found.' }, 404);
 
   const tooLarge = () => c.json({ error: 'Event body exceeds 16 KiB.' }, 413);
   const invalid = () => c.json({ error: 'Expected event_id, summary and refs.' }, 400);

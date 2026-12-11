@@ -1,6 +1,5 @@
 import { db } from '../db.js';
 import { env } from '../env.js';
-import { isPersonalAssistant } from './personal-assistant.js';
 
 /**
  * Who a Bot is and who is on its team: the one description every channel uses (text chat, voice
@@ -10,12 +9,11 @@ import { isPersonalAssistant } from './personal-assistant.js';
 
 export interface Teammate { name: string; label: string; description: string; isPrimary: boolean }
 
-/** Other active Agents on the team. The Personal Assistant is private to the Owner (Quantself ADR 0060), so never listed. */
+/** Other active Agents on the team. */
 export function teammates(userId: string, botId: string): Teammate[] {
   return (db.prepare(`SELECT id, name, label, description, is_primary FROM bots
       WHERE user_id=? AND id<>? AND archived_at IS NULL AND COALESCE(hidden,0)=0 AND COALESCE(kind,'agent')<>'room'
       ORDER BY is_primary DESC, created_at ASC`).all(userId, botId) as any[])
-    .filter((b) => !isPersonalAssistant(b.id))
     .map((b) => ({ name: b.name, label: b.label ?? '', description: b.description ?? '', isPrimary: !!b.is_primary }));
 }
 
@@ -33,7 +31,6 @@ export function identity(bot: any, userId: string, owner: string, bringIn: strin
       + (bot.description ? ` ${clip(String(bot.description), 400)}` : '')
       + (bot.is_primary ? ` You are ${owner}'s main point of contact and coordinate the team.` : ''),
   ];
-  if (isPersonalAssistant(bot.id)) return lines.join('\n');
   const mates = teammates(userId, bot.id);
   if (!mates.length) return [...lines, 'You are the only Agent on the team so far.'].join('\n');
   lines.push('Your teammates:');

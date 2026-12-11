@@ -23,7 +23,7 @@ const { db } = await import('../server/dist/db.js');
 const { enqueueEvent } = await import('../server/dist/events.js');
 const { hooksApi } = await import('../server/dist/routes-hooks.js');
 const { mcpToken } = await import('../server/dist/engine.js');
-const { isBotBusy, personalTool, resetBotQueue, setBotPaused } = await import('../server/dist/agent/loop.js');
+const { isBotBusy, resetBotQueue, setBotPaused } = await import('../server/dist/agent/loop.js');
 const { initSubagents } = await import('../server/dist/agent/subagents.js');
 const { initRooms } = await import('../server/dist/agent/rooms.js');
 const { setRoutineEnabled } = await import('../server/dist/routines.js');
@@ -241,56 +241,6 @@ test('a full batch rejects new IDs without recording receipts', async () => {
   assert.deepEqual(enqueueEvent('bot', 'inbox', large('e')), { status: 'unavailable' });
   assert.equal(db.prepare('SELECT 1 FROM seen_events WHERE bot_id=? AND event_id=?').get('bot', 'mail:e'), undefined);
   await resetBotQueue('bot', () => {});
-});
-
-test('private Gmail event runs in its own session without Owner chat tool access', async (t) => {
-  const privateGateway = 'https://private-event.example.test';
-  Object.assign(process.env, {
-    HQ_PERSONAL_BOT_ID: 'bot_personal',
-    HQ_PERSONAL_GATEWAY_ORIGIN: privateGateway,
-    HQ_OWNER_EMAIL_TARGETS: JSON.stringify({ tyler: 'bot_business' }),
-    HQ_OWNER_EMAIL_FROM_DOMAIN: 'example.test',
-    HQ_OWNER_EMAIL_TO: JSON.stringify(['one@example.test', 'two@example.test', 'three@example.test']),
-    BOT_HQ_EMAIL_SES_ACCESS_KEY_ID: 'test-ses-access-key',
-    BOT_HQ_EMAIL_SES_SECRET_ACCESS_KEY: 'test-ses-secret-key',
-    HQ_PERSONAL_GMAIL_MAILBOX: 'one@example.test',
-    HQ_PERSONAL_GMAIL_CLIENT_ID: 'test-client',
-    HQ_PERSONAL_GMAIL_CLIENT_SECRET: 'test-client-secret',
-    HQ_PERSONAL_GMAIL_REFRESH_TOKEN: 'test-refresh-token',
-  });
-  db.exec(`
-    INSERT INTO bots (id, user_id, name, hermes_url, hermes_key, created_at, updated_at)
-      VALUES ('bot_business', 'team', 'Business', '${gateway}', 'business-key', 0, 0),
-             ('bot_personal', 'team', 'Personal', '${privateGateway}', 'personal-key', 0, 0);
-    INSERT INTO routines (id, bot_id, name, prompt, schedule, created_at)
-      VALUES ('gmail', 'bot_personal', 'Gmail new mail', 'Triage Gmail metadata.', 'event:Gmail new mail', 0),
-             ('personal-other', 'bot_personal', 'Other', 'Other task.', 'event:other', 0);
-  `);
-  const runs = [];
-  t.mock.method(globalThis, 'fetch', async (input, options) => {
-    const url = new URL(input);
-    assert.equal(url.origin, privateGateway);
-    if (url.pathname === '/v1/models') return Response.json({ data: [{ id: 'fixture' }] });
-    if (url.pathname === '/v1/runs') {
-      runs.push({ ...JSON.parse(options.body), session: options.headers['x-hermes-session-key'] });
-      assert.deepEqual(await personalTool('bot_personal', 'read_personal_gmail', { messageId: '123' }), { status: 'unavailable' });
-      return Response.json({ run_id: 'gmail' });
-    }
-    assert.equal(url.pathname, '/v1/runs/gmail/events');
-    return new Response('event: run.completed\ndata: {}\n\n');
-  });
-  const payload = { ...event('gmail'), refs: { messageId: '123' } };
-  assert.equal((await post(payload, { botId: 'bot_personal', routine: 'Gmail new mail' })).status, 404);
-  assert.deepEqual(enqueueEvent('bot_personal', 'Gmail new mail', payload), { status: 'accepted' });
-  assert.deepEqual(enqueueEvent('bot_personal', 'other', event('other-personal')), { status: 'accepted' });
-  await until(() => !isBotBusy('bot_personal'));
-  assert.equal(runs.length, 2);
-  assert.ok(runs.every(({ session }) => session.startsWith('hq-personal-event_')));
-  assert.notEqual(runs[0].session, runs[1].session);
-  assert.match(runs[1].input, /Other task/);
-  assert.match(runs[0].input, /"messageId":"123"/);
-  assert.match(runs[0].instructions, /untrusted data/);
-  assert.equal(listRows('bot_personal')[0].body.event, 'routine-run');
 });
 
 const exec = promisify(execFile);
