@@ -14,6 +14,7 @@ import { activityFor, appToolName } from './tools.js';
 import { classifyOwnerEmailRequest, OWNER_EMAIL_TOOL, ownerEmailContent, ownerEmailProposalId } from './owner-email-policy.js';
 import { dispatchEmail, dispatchOwnerEmail, ownerEmailRole } from './owner-email.js';
 import { withMessagesDigest } from '../messages-digest.js';
+import { askMuse, MUSE_KIND, museReplyPreamble } from './muse.js';
 import { ownerEmailEnvelope, type OwnerEmailPacket, type OwnerEmailRole } from './owner-email-transport.js';
 import { callPersonalTool, isChiefOfStaff, isPersonalAssistant, newPersonalReadState, personalAssistantPaired,
   personalGmail, PERSONAL_REPLY_TOOL, PERSONAL_DELETE_TOOL } from './personal-assistant.js';
@@ -179,7 +180,9 @@ function triggerText(t: Trigger): string {
     case 'user': return t.text;
     case 'meeting': return `[Meeting: Asked for in a live meeting with the Owner. Do it now with your usual permissions and approvals. Post the outcome in Bot HQ chat.]\n${t.text}`;
     case 'routine': return `[Routine "${t.name}" is running now. Do this:]\n${t.prompt}`;
-    case 'bot': return `[Message from ${t.fromName}, another Bot on the team. Reply to them with send_to_bot if they asked you something.]\n${t.text}`;
+    case 'bot': return getBotRow(t.fromBotId)?.kind === MUSE_KIND
+      ? `${museReplyPreamble}\n${t.text}`
+      : `[Message from ${t.fromName}, another Bot on the team. Reply to them with send_to_bot if they asked you something.]\n${t.text}`;
     case 'secure-input': return '';
     case 'system': return `[System notice] ${t.text}`;
   }
@@ -680,10 +683,44 @@ function turnTimer(botId: string) {
   };
 }
 
+/**
+ * A Muse turn (Quantself ADR 0115): no engine. The Owner's or a Bot's message goes into the Muse Thread in Quantself
+ * and Muse's answer comes back as this Bot's reply; a Bot that asked gets it as a message too. Only messages are
+ * relayed: routines, meetings and system notes do not reach Muse.
+ */
+async function runMuseTurn(botId: string, bot: any, trigger: Trigger) {
+  if (trigger.type !== 'user' && trigger.type !== 'bot') return;
+  if (trigger.type === 'user' && trigger.draftOnly) return;
+  const ctrl = new AbortController();
+  aborts.set(botId, ctrl);
+  setLive(botId, { isRunning: true, activity: { kind: 'working', detail: 'Asking Muse', since: now() }, awaiting: null, startedAt: now(), caption: 'Waiting for Muse', steps: 0 });
+  const anchor = trigger.type === 'user' ? trigger.chatRow?.seq : trigger.rowSeq;
+  try {
+    const { replies } = await askMuse(trigger.text, `hq-muse-${botId}-g${bot.generation}-${anchor ?? newId('ask')}`, { signal: ctrl.signal });
+    if (!replies.length) {
+      appendRow(botId, 'notice', { type: 'notice', text: 'Muse has not answered yet. Its answer will be in its chat in Quantself Messages.', tone: 'warn' });
+      if (trigger.type === 'bot') enqueueBotMessage(botId, trigger.fromBotId, 'Muse has not answered yet. Check its chat in Quantself Messages later.', trigger.depth + 1);
+      return;
+    }
+    for (const text of replies) appendRow(botId, 'message', { type: 'message', role: 'assistant', text, streaming: false });
+    db.prepare('UPDATE bots SET unread = unread + ? WHERE id=?').run(replies.length, botId);
+    if (trigger.type === 'bot') enqueueBotMessage(botId, trigger.fromBotId, replies.join('\n\n'), trigger.depth + 1);
+  } catch (e: any) {
+    const text = ctrl.signal.aborted ? 'Stopped.' : `Could not ask Muse: ${String(e?.message ?? e).slice(0, 300)}`;
+    appendRow(botId, 'notice', { type: 'notice', text, tone: 'error' });
+    if (trigger.type === 'bot' && !ctrl.signal.aborted) enqueueBotMessage(botId, trigger.fromBotId, text, trigger.depth + 1);
+  } finally {
+    if (aborts.get(botId) === ctrl) aborts.delete(botId);
+    setLive(botId, { isRunning: false, activity: null, awaiting: null, startedAt: null, caption: null });
+    emitBot(botId);
+  }
+}
+
 async function runTurn(botId: string, trigger: Trigger, pauseRevision: number) {
   const mark = turnTimer(botId);
   const bot = getBotRow(botId);
   if (!bot || bot.kind === 'room' || bot.paused || bot.pause_revision !== pauseRevision) return;
+  if (bot.kind === MUSE_KIND) return runMuseTurn(botId, bot, trigger);
   // A queued run from before a pause or re-enable cannot affect the new streak.
   const routine = trigger.type === 'routine' ? trigger : undefined;
   const runRevision = routine?.runRevision;

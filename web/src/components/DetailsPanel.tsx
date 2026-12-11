@@ -63,7 +63,7 @@ export function DetailsPanel() {
         </button>
       </div>
       <div className="details__scroll">
-        {bot.kind === 'room' ? (
+        {bot.kind === 'room' || bot.kind === 'muse' ? (
           <div className="details__identity">
             <BotAvatarFor bot={bot} size={64} />
             <div className="details__name" title={displayName(bot)}>{displayName(bot)}</div>
@@ -84,6 +84,13 @@ export function DetailsPanel() {
             </div>
           </div>
         )}
+        {bot.kind === 'muse' ? (
+          <div className="details__sections">
+            <section>
+              <div className="panel-empty">Muse is Meta's agent, reached through its own chat in Quantself Messages. It searches Facebook and Instagram and acts there. It has no tasks, computer or memory here.</div>
+            </section>
+          </div>
+        ) : <>
         <div className="details__tabs">
           <div className="segmented">
             <button type="button" className={tab === 'activity' ? 'is-active' : ''} onClick={() => setTab('activity')}>Activity</button>
@@ -124,6 +131,7 @@ export function DetailsPanel() {
             )}
           </div>
         ) : tab === 'tasks' ? <BotTasks bot={bot} /> : <LibraryTab bot={bot} />}
+        </>}
       </div>
     </aside>
   );

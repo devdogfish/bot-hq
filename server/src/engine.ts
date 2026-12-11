@@ -484,7 +484,7 @@ export async function removeEngine(botId: string): Promise<void> {
 export function initEngines() {
   if (!env.localEngines) return;
   fs.mkdirSync(env.enginesDir, { recursive: true });
-  const bots = db.prepare("SELECT id, is_primary FROM bots WHERE engine IS NULL AND archived_at IS NULL AND COALESCE(kind,'agent') <> 'room' AND COALESCE(hidden,0)=0 ORDER BY is_primary DESC, created_at ASC").all() as any[];
+  const bots = db.prepare("SELECT id, is_primary FROM bots WHERE engine IS NULL AND archived_at IS NULL AND COALESCE(kind,'agent') NOT IN ('room','muse') AND COALESCE(hidden,0)=0 ORDER BY is_primary DESC, created_at ASC").all() as any[];
   for (const b of bots) assignEngine(b.id);
   for (const b of db.prepare("SELECT id FROM bots WHERE engine='managed'").all() as any[]) provisionEngine(b.id);
 }

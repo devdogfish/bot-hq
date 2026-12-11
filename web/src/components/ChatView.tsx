@@ -81,7 +81,7 @@ export function ChatView() {
               items={[
                 ...(hasSteps || working ? [{ label: 'Show steps', onSelect: () => setStepsOpen(true) }] : []),
                 { label: detailsOpen ? 'Hide details' : 'Show details', hint: '⇧⌘,', onSelect: () => showDetails(!detailsOpen) },
-                { label: 'Open computer', onSelect: () => set({ viewerOpen: true, viewerMode: 'watch', viewerHint: null }) },
+                ...(bot.kind === 'muse' ? [] : [{ label: 'Open computer', onSelect: () => set({ viewerOpen: true, viewerMode: 'watch', viewerHint: null }) }]),
                 { label: 'New conversation', onSelect: () => api.fresh(bot.id).then(() => flash('Started a new conversation')).catch((e) => flash(e.message)) },
                 ...(bot.kind === 'room' ? [] : [{
                   label: bot.paused ? 'Resume bot' : 'Pause bot',
@@ -106,7 +106,7 @@ export function ChatView() {
               <Icon name="sidebar" opacity={0.66} style={{ transform: 'scaleX(-1)' }} />
             </button>
           )}
-          {!inCall && (
+          {!inCall && bot.kind !== 'muse' && (
             <button type="button" className="icon-btn icon-btn--bordered chat__call" onClick={() => startCall(bot.id)} aria-label={`Call ${firstName(bot.name)}`} title={`Call ${firstName(bot.name)}`}>
               <Phone size={16} strokeWidth={1.75} aria-hidden />
             </button>

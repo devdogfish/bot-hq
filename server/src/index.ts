@@ -1,4 +1,5 @@
 import { serve } from '@hono/node-server';
+import { ensureMuseBot } from './agent/muse.js';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import fs from 'node:fs';
@@ -68,6 +69,8 @@ if (fs.existsSync(webDist)) {
 
 const server = serve({ fetch: app.fetch, port: env.port, hostname: env.host }, (info) => console.log(`[bothq] server on http://localhost:${info.port}`));
 attachVncRelay(server as unknown as Server);
+// Muse (Quantself ADR 0115): its Bot appears once Muse is configured.
+try { ensureMuseBot(); } catch (e) { console.warn('[muse] could not add the Muse Bot', e); }
 // BOTHQ_NO_SCHEDULER=1 (or the older GROKBOT_NO_SCHEDULER=1) for extra dev/test servers sharing a database copy.
 const schedulerEnabled = renamedEnv('NO_SCHEDULER') !== '1';
 if (schedulerEnabled) {
