@@ -358,6 +358,27 @@ voiceApi.post('/end', async (c) => {
   return c.json({ ok: true, seq: finishCall(call, bot.name, lines, error) });
 });
 
+/**
+ * The Bot's own session never sees a meeting's realtime voice, only the event row, so it could neither recall nor
+ * follow up on the call. Hand it the transcript of a call with the Owner alone (every other speaker is "Owner"):
+ * a group meeting's other speakers are not trusted to start work.
+ */
+export function transcriptHandOff(botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number) {
+  const agent = botName.normalize('NFKC').trim().toLowerCase();
+  const others = transcript.filter((t) => (t.speaker ?? '').normalize('NFKC').trim().toLowerCase() !== agent);
+  if (!others.length || others.some((t) => t.speaker !== 'Owner')) return null;
+  const lines = transcript.map((t) => `${t.speaker ?? (t.role === 'user' ? 'Owner' : botName)}: ${t.text}`).join('\n').slice(-12_000);
+  return `[Call with the Owner ended (${fmtDuration(durationMs)}). Its transcript follows. Speech recognition mishears words, `
+    + `so read for meaning. Check that everything the Owner asked for on the call was done; do what is still open, correct `
+    + `anything said on the call that was wrong or promised and not done, then reply in a few lines: done, not done and why.]\n${lines}`;
+}
+
+function handTranscriptToBot(call: CallToClose, botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number) {
+  if (call.mode !== 'meeting') return;
+  const text = transcriptHandOff(botName, transcript, durationMs);
+  if (text && !isBotResetting(call.botId)) enqueue(call.botId, { type: 'user', text });
+}
+
 function finishCall(call: CallToClose, botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, error?: string) {
   const { id, botId, tasks } = call;
   const durationMs = (call.mode === 'meeting' ? call.durationMs : undefined) ?? now() - call.startedAt;
@@ -371,6 +392,7 @@ function finishCall(call: CallToClose, botName: string, transcript: NonNullable<
   calls.delete(id);
   if (!row) return null;
   emitBot(botId);
+  handTranscriptToBot(call, botName, transcript, durationMs);
 
   // Summarise in the background and rewrite the row.
   summarizeCall(call, botName, transcript)
