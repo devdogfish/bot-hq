@@ -6,11 +6,10 @@ import { env } from '../env.js';
 import { botFromMcpBearer, mcpCaller } from '../lib/mcp-auth.js';
 import { getBotRow } from '../store.js';
 import { beginCall, finishMeeting, ownCall, relayVoiceTool, voiceInstructions } from '../voice/index.js';
-import { defaultVoiceFor } from '../voice/providers.js';
 import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
 import { waitLanded } from './landed.js';
-import { startXaiSession, xaiProvider } from '../voice/xai.js';
+import { DEFAULT_VOICE, startXaiSession, xaiProvider } from '../voice/xai.js';
 import { decideTurn } from './gate.js';
 
 interface MeetingBot {
@@ -21,7 +20,6 @@ interface MeetingBot {
   generation: number;
   paused: boolean;
   archived_at: number | null;
-  voice_provider: string;
   voice?: string;
   voice_language?: string;
   voice_speed?: number;
@@ -109,8 +107,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: 'Bot unavailable' }, 409);
   if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
 
-  const fallbackVoice = defaultVoiceFor('xai');
-  const settings = settingsOf({ ...bot, voice: bot.voice_provider === 'elevenlabs' ? fallbackVoice : bot.voice }, fallbackVoice);
+  const settings = settingsOf(bot, DEFAULT_VOICE);
   const session = await startXaiSession({
     ...settings,
     instructions: () => voiceInstructions(bot.user_id, bot, settings.language, 'meeting'),
@@ -126,7 +123,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
 
   return c.json({
     call_id: beginCall(current, 'meeting'),
-    provider: session.provider,
+    provider: 'xai',
     client_secret: session.clientSecret,
     ws_url: session.websocketUrl,
     model: session.model,

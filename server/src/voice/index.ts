@@ -13,9 +13,7 @@ import { identity } from '../agent/identity.js';
 import { setMeetingLookup } from '../meeting/landed.js';
 
 import { LANGUAGES, SPEEDS, clampSpeed, langName, settingsOf } from './settings.js';
-import type { VoiceProvider } from './provider.js';
-import { defaultVoiceFor, providerFor, voiceProviders } from './providers.js';
-import { XAI } from './xai.js';
+import { DEFAULT_VOICE, XAI, startXaiSession, xaiProvider } from './xai.js';
 
 export const voiceApi = new Hono<AuthVars>();
 
@@ -211,10 +209,7 @@ const fmtDuration = (ms: number) => {
 };
 
 voiceApi.get('/options', async (c) => {
-  const providers = Object.values(voiceProviders).map(({ id, name, available }) => ({ id, name, available }));
-  const list = (provider: VoiceProvider) => provider.available ? provider.listVoices() : [];
-  const [xai, elevenlabs] = await Promise.all([list(voiceProviders.xai), list(voiceProviders.elevenlabs)]);
-  const options: VoiceOptions = { providers, voices: { xai, elevenlabs }, languages: LANGUAGES, speeds: SPEEDS };
+  const options: VoiceOptions = { voices: xaiProvider.available ? await xaiProvider.listVoices() : [], languages: LANGUAGES, speeds: SPEEDS };
   return c.json(options);
 });
 
@@ -223,14 +218,11 @@ voiceApi.post('/session', async (c) => {
   const body = await c.req.json<{ botId?: string } | null>().catch(() => null);
   const bot = ownBot(user.id, body?.botId);
   if (!bot) return c.json({ error: 'not found' }, 404);
-  const provider = providerFor(bot.voice_provider);
-  if (!provider.available) return c.json({ error: provider.unavailableMessage }, 503);
-  if (provider.id === 'elevenlabs' && !env.elevenlabsAgentId) return c.json({ error: 'Set ELEVENLABS_AGENT_ID to start ElevenLabs calls.' }, 503);
-  const settings = settingsOf(bot, defaultVoiceFor(provider.id));
-  const session = await provider.startSession({
+  if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
+  const settings = settingsOf(bot, DEFAULT_VOICE);
+  const session = await startXaiSession({
     ...settings,
     instructions: () => voiceInstructions(user.id, bot, settings.language),
-    userFirstName: user.name.trim().split(/\s+/)[0],
   });
   if (!session) return c.json({ error: 'Could not start a voice session' }, 502);
 
@@ -246,10 +238,9 @@ voiceApi.post('/tool', async (c) => {
   const call = ownCall(user.id, bot.id, callId);
   if (call?.mode === 'meeting') return c.json({ error: 'Call not found' }, 404);
   if (!call) {
-    // Keep the legacy xAI relay without a call ID when xAI is configured.
-    const provider = providerFor(bot.voice_provider);
-    if (callId !== undefined || provider.id !== 'xai') return c.json({ error: 'Call not found' }, 404);
-    if (!provider.available) return c.json({ error: provider.unavailableMessage }, 503);
+    // Keep the legacy relay without a call ID when xAI is configured.
+    if (callId !== undefined) return c.json({ error: 'Call not found' }, 404);
+    if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
   }
 
   return c.json(relayVoiceTool(bot, name, args, call));
@@ -446,14 +437,13 @@ voiceApi.post('/preview', async (c) => {
   const p = await c.req.json<{ botId?: string; voice?: string; speed?: number; language?: string; text?: string; codec?: 'mp3' | 'pcm' } | null>().catch(() => null) ?? {};
   const bot = ownBot(user.id, p.botId);
   if (p.botId !== undefined && !bot) return c.json({ error: 'not found' }, 404);
-  const provider = providerFor(bot?.voice_provider);
-  if (!provider.available) return c.json({ error: provider.unavailableMessage }, 503);
-  const s = settingsOf(bot ?? {}, defaultVoiceFor(provider.id));
+  if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
+  const s = settingsOf(bot ?? {}, DEFAULT_VOICE);
   const voice = String(p.voice || s.voice).slice(0, 80);
   const language = typeof p.language === 'string' && langName(p.language) ? p.language : s.language;
   const text = String(p.text || `Hi, I'm ${bot?.name ?? 'your Bot'}. This is how I'll sound when we talk.`).slice(0, 400);
   const codec = p.codec === 'pcm' ? 'pcm' : 'mp3';
-  const audio = await provider.preview({ voice, language, text, codec, speed: clampSpeed(p.speed ?? s.speed) });
+  const audio = await xaiProvider.preview({ voice, language, text, codec, speed: clampSpeed(p.speed ?? s.speed) });
   if (!audio) return c.json({ error: 'Preview unavailable' }, 502);
   return c.body(audio.body, 200, {
     'Content-Type': audio.contentType,
@@ -466,13 +456,12 @@ voiceApi.post('/stt', async (c) => {
   const botId = form?.get('botId');
   const bot = typeof botId === 'string' ? ownBot(c.get('user').id, botId) : null;
   if (typeof botId === 'string' && !bot) return c.json({ error: 'not found' }, 404);
-  const provider = providerFor(bot?.voice_provider);
-  if (!provider.available) return c.json({ error: provider.unavailableMessage }, 503);
+  if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
   const file = form?.get('file');
   if (!file || typeof file === 'string') return c.json({ error: 'file required' }, 400);
   if (file.size > 25 * 1024 * 1024) return c.json({ error: 'recording too long' }, 413);
   if (file.size < 200) return c.json({ text: '' });
-  const text = await provider.transcribe(file, String(form?.get('language') ?? ''));
+  const text = await xaiProvider.transcribe(file, String(form?.get('language') ?? ''));
   if (text === null) return c.json({ error: 'Transcription failed' }, 502);
   return c.json({ text });
 });

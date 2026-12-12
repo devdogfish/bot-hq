@@ -233,7 +233,7 @@ class VoiceCall {
     this.inflight.delete(id);
     if (this.ended) return;
     if (tool.name === 'end_the_call') {
-      // ElevenLabs can send the farewell after the tool result.
+      // Give the farewell time to play after the tool result.
       this.hangup ??= setTimeout(() => { void this.finishHangup(); }, 8000);
     }
     if (reply) this.transport?.sendToolResult(id, output, isError);

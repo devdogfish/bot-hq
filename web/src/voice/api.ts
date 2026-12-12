@@ -1,6 +1,6 @@
-import type { VoiceOptions as ProviderOptions, VoiceSession } from '@shared/types';
+import type { VoiceOptions, VoiceSession } from '@shared/types';
 
-export type VoiceOptions = Pick<ProviderOptions, 'languages' | 'speeds'> & { voices: ProviderOptions['voices']['xai'] };
+export type { VoiceOptions };
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`/api/voice${path}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -12,23 +12,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-let optionsPromise: Promise<ProviderOptions> | null = null;
-
-function providerOptions() {
-  return (optionsPromise ??= fetch('/api/voice/options', { credentials: 'include' }).then((r) => {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json() as Promise<ProviderOptions>;
-  }).catch((e) => { optionsPromise = null; throw e; }));
-}
+let optionsPromise: Promise<VoiceOptions> | null = null;
 
 export const voiceApi = {
-  providerOptions,
-  // VoiceSettings uses the flat xAI list until the provider picker lands.
-  options: async (): Promise<VoiceOptions> => {
-    const { voices, languages, speeds, providers } = await providerOptions();
-    if (!providers.some(({ id, available }) => id === 'xai' && available)) throw new Error('xAI voice unavailable');
-    return { voices: voices.xai, languages, speeds };
-  },
+  options: () => (optionsPromise ??= fetch('/api/voice/options', { credentials: 'include' }).then((r) => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json() as Promise<VoiceOptions>;
+  }).catch((e) => { optionsPromise = null; throw e; })),
   session: (botId: string) => post<VoiceSession>('/session', { botId }),
   tool: (botId: string, callId: string, name: string, args: unknown) => post<{ output: string; taskSeq?: number }>('/tool', { botId, callId, name, args }),
   end: (botId: string, callId: string, transcript: { role: 'user' | 'assistant'; text: string }[], error?: string) => post<{ ok: true }>('/end', { botId, callId, transcript, error }),

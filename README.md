@@ -53,11 +53,8 @@ flowchart LR
 ```
 
 Hermes owns the Agent's persona, memory and model sign-in. Bot HQ owns chat,
-routines, tasks and the delivery Library. Configure `XAI_API_KEY` for voice
-and X research. Composio stays disabled.
-
-The [upstream architecture notes](docs/ARCHITECTURE.md) describe the earlier
-shared-computer implementation.
+routines, tasks and the delivery Library. Configure `XAI_API_KEY` for xAI
+voice and X research. See [Architecture](docs/ARCHITECTURE.md) for the pieces.
 
 ## License
 

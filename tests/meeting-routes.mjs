@@ -62,9 +62,9 @@ initSubagents();
 db.exec(`
   INSERT INTO users (id, email, name, created_at) VALUES ('owner', 'owner@example.test', 'Jo Tester', 0);
   INSERT INTO auth_sessions (token, user_id, created_at, expires_at) VALUES ('browser', 'owner', 0, 9999999999999);
-  INSERT INTO bots (id, user_id, name, instructions, voice, voice_provider, created_at, updated_at, engine)
-  VALUES ('stacy', 'owner', 'Stacy', 'Private Stacy instructions', 'eve', 'xai', 0, 0, 'primary'),
-         ('alex', 'owner', 'Alex', 'Private Alex instructions', 'eleven-id', 'elevenlabs', 0, 0, NULL);
+  INSERT INTO bots (id, user_id, name, instructions, voice, created_at, updated_at, engine)
+  VALUES ('stacy', 'owner', 'Stacy', 'Private Stacy instructions', 'eve', 0, 0, 'primary'),
+         ('alex', 'owner', 'Alex', 'Private Alex instructions', 'luna', 0, 0, NULL);
 `);
 
 const app = new Hono().route('/mcp', mcpApi).route('/api/meeting', meetingApi).route('/api', api);

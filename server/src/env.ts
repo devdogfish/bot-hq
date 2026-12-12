@@ -35,8 +35,6 @@ export const env = {
   port: Number(process.env.PORT ?? 8787),
   appUrl: process.env.APP_URL ?? 'http://localhost:5173',
   xaiKey: process.env.XAI_API_KEY ?? '',
-  elevenlabsKey: process.env.ELEVENLABS_API_KEY ?? '',
-  elevenlabsAgentId: process.env.ELEVENLABS_AGENT_ID ?? '',
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',
   /** Jitsi origins whose "Add people" dialog may list and invite Agents (comma-separated, e.g. https://meet.example.com). Empty disables it. */
   jitsiOrigins,

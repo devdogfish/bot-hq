@@ -1,9 +1,16 @@
 import { env } from '../env.js';
 import type { VoiceOption } from '../types.js';
-import type { VoiceProvider } from './provider.js';
 import { MEETING_TOOLS, VOICE_TOOLS } from './tools.js';
 
 export const XAI = 'https://api.x.ai/v1';
+export const DEFAULT_VOICE = 'luna';
+
+interface SessionSettings {
+  voice: string;
+  language: string;
+  speed: number;
+  instructions: () => string;
+}
 const VOICE_MODEL = process.env.XAI_VOICE_MODEL ?? 'grok-voice-latest';
 const STT_MODEL = process.env.XAI_STT_MODEL ?? 'grok-voice-transcribe-2.0';
 const SAMPLE_RATE = 24000;
@@ -34,7 +41,7 @@ async function listVoices(): Promise<VoiceOption[]> {
 }
 
 export async function startXaiSession(
-  s: Omit<Parameters<VoiceProvider['startSession']>[0], 'userFirstName'>,
+  s: SessionSettings,
   mode: 'voice' | 'meeting' = 'voice',
 ) {
   const r = await fetch(`${XAI}/realtime/client_secrets`, {
@@ -71,7 +78,6 @@ export async function startXaiSession(
   };
 
   return {
-    provider: 'xai' as const,
     clientSecret: secret.value,
     expiresAt: secret.expires_at,
     model: VOICE_MODEL,
@@ -86,14 +92,12 @@ export async function startXaiSession(
   };
 }
 
-export const xaiProvider: VoiceProvider = {
-  id: 'xai',
-  name: 'xAI',
+export const xaiProvider = {
   get available() { return !!env.xaiKey; },
   unavailableMessage: 'Set XAI_API_KEY to use voice.',
   listVoices,
   startSession: startXaiSession,
-  async preview({ voice, language, text, speed, codec }) {
+  async preview({ voice, language, text, speed, codec }: { voice: string; language: string; text: string; speed: number; codec: 'pcm' | 'mp3' }) {
     const r = await fetch(`${XAI}/tts`, {
       method: 'POST',
       headers: { ...xaiHeaders(), 'Content-Type': 'application/json' },
@@ -109,7 +113,7 @@ export const xaiProvider: VoiceProvider = {
       contentType: codec === 'pcm' ? `audio/pcm;rate=${SAMPLE_RATE}` : 'audio/mpeg',
     };
   },
-  async transcribe(file, lang) {
+  async transcribe(file: File, lang: string) {
     const out = new FormData();
     out.append('model', STT_MODEL);
     if (lang && lang !== 'auto' && /^[a-z]{2}$/.test(lang)) out.append('language', lang);

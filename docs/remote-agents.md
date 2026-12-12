@@ -86,8 +86,7 @@ Owner cookie header value (`bothq_session=<value>`) and pass
   Hermes launcher. `HERMES_BIN`, `HERMES_HOME_PRIMARY`, `ENGINES_DIR`,
   `HERMES_URL` and `HERMES_KEY` configure it. Existing bot IDs and
   transcripts persist. Register each Agent's new screen in the app.
-- Composio is disabled, including its Google sign-in path.
-  Set `XAI_API_KEY` to enable voice and X research.
+- Set `XAI_API_KEY` to enable xAI voice and X research.
 
 ## Invite Agents from Jitsi
 

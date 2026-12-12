@@ -1,5 +1,5 @@
 import type { VoiceSession } from '@shared/types';
-import { base64ToPcm, pcmToBase64, RATE, resamplePcm } from './audio';
+import { base64ToPcm, pcmToBase64 } from './audio';
 
 type Json = Record<string, any>;
 type ToolDelivery = 'batch' | 'reply' | 'no-reply';
@@ -52,104 +52,7 @@ function decodeArgs(raw: unknown): Json {
   try { return JSON.parse(raw) ?? {}; } catch { return {}; }
 }
 
-const NOTE_CUE = 'Automatic cue from your text agent. Tell the caller the latest [work_landed] outcome now, briefly.';
-
-function pcmRate(format: unknown): number | undefined {
-  if (typeof format !== 'string' || !/^pcm_(8000|16000|22050|24000|44100|48000)$/.test(format)) return;
-  return Number(format.slice(4));
-}
-
-function connectElevenLabs(session: Extract<VoiceSession, { provider: 'elevenlabs' }>, events: CallEvents): VoiceTransport {
-  let inputRate = RATE;
-  let outputRate = RATE;
-  let interruptionId = -1;
-  let lastAgentCaption: string | undefined;
-  let captionCount = 0;
-  const { send, close } = socket(session.signedUrl, session.initData, (ev) => {
-    switch (ev.type) {
-      case 'conversation_initiation_metadata': {
-        const metadata = ev.conversation_initiation_metadata_event;
-        const input = pcmRate(metadata?.user_input_audio_format);
-        const output = pcmRate(metadata?.agent_output_audio_format);
-        if (!input || !output) { events.error('Unsupported ElevenLabs audio format'); return; }
-        inputRate = input;
-        outputRate = output;
-        events.ready();
-        events.response(true); // The agent sends the first message automatically.
-        return;
-      }
-      case 'user_transcript': {
-        const transcript = ev.user_transcription_event;
-        if (!transcript?.user_transcript || transcript.user_transcript === NOTE_CUE) return;
-        events.response(true);
-        events.speech(false);
-        events.caption(`user-${transcript.event_id ?? ++captionCount}`, 'user', transcript.user_transcript, true, 'set');
-        return;
-      }
-      case 'agent_response': {
-        const response = ev.agent_response_event;
-        if (!response?.agent_response) return;
-        events.response(true);
-        events.speech(false);
-        lastAgentCaption = `assistant-${response.response_id ?? response.event_id ?? ++captionCount}`;
-        events.caption(lastAgentCaption, 'assistant', response.agent_response, true, 'set');
-        return;
-      }
-      case 'agent_response_correction': {
-        const correction = ev.agent_response_correction_event;
-        if (correction?.corrected_agent_response) {
-          events.caption(lastAgentCaption, 'assistant', correction.corrected_agent_response, true, 'set');
-        }
-        return;
-      }
-      case 'audio': {
-        const audio = ev.audio_event;
-        if (audio?.audio_base_64 && (audio.event_id ?? Infinity) >= interruptionId) {
-          events.audio(base64ToPcm(audio.audio_base_64), outputRate);
-        }
-        return;
-      }
-      case 'interruption':
-        interruptionId = ev.interruption_event?.event_id ?? interruptionId;
-        events.speech(true);
-        events.interrupted();
-        return;
-      case 'agent_response_complete':
-        events.response(false);
-        events.settled();
-        return;
-      case 'client_tool_call': {
-        const tool = ev.client_tool_call;
-        if (tool) events.tool(tool.tool_call_id, tool.tool_name, tool.parameters ?? {}, tool.expects_response === false ? 'no-reply' : 'reply');
-        return;
-      }
-      case 'ping':
-        if (ev.ping_event) send({ type: 'pong', event_id: ev.ping_event.event_id });
-        return;
-      case 'client_error':
-      case 'error':
-        events.error('ElevenLabs voice service error');
-        return;
-    }
-  }, events.closed);
-  return {
-    sendAudio: (pcm) => send({ user_audio_chunk: pcmToBase64(resamplePcm(pcm, inputRate)) }),
-    sendToolResult: (id, output, isError) => send({ type: 'client_tool_result', tool_call_id: id, result: output, is_error: isError }),
-    sendNote(text) {
-      send({ type: 'contextual_update', text });
-      // Context is passive. A separate cue starts a turn so the caller hears the outcome now.
-      send({ type: 'user_message', text: NOTE_CUE });
-      events.response(true);
-    },
-    close,
-  };
-}
-
 export function connectVoice(session: VoiceSession, events: CallEvents): VoiceTransport {
-  return session.provider === 'elevenlabs' ? connectElevenLabs(session, events) : connectXai(session, events);
-}
-
-function connectXai(session: Extract<VoiceSession, { provider: 'xai' }>, events: CallEvents): VoiceTransport {
   let ready = false;
   let responseActive = false;
   let responseSpoke = false;
