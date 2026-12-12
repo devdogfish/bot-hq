@@ -62,10 +62,6 @@ export async function museThread(config: Config, f: typeof globalThis.fetch = fe
   return channel?.museThreadId ?? null;
 }
 
-/** Meta AI answers in the account's language unless asked, and the Owner reads English (#1498 follow-up). */
-export const MUSE_LANGUAGE_NOTE = 'Reply in English.';
-export const withLanguageNote = (text: string) => (/reply in english/i.test(text) ? text : `${text}\n\n${MUSE_LANGUAGE_NOTE}`);
-
 const fingerprint = (messages: Message[]) => messages.map((m) => `${m.id}:${m.editedAt ?? ''}:${m.deletedAt ?? ''}:${m.text.length}`).join('|');
 
 /**
@@ -84,9 +80,8 @@ export async function askMuse(text: string, idempotencyKey: string, deps: MuseDe
 
   const threadId = await museThread(config, f, deps.signal);
   if (!threadId) throw new MuseError('No Muse Thread is marked in Quantself yet.');
-  const outgoing = withLanguageNote(text);
-  const sent = await call(config, f, 'POST', '/api/v1/messages/replies', { threadId, text: outgoing }, idempotencyKey, deps.signal);
-  const ownId: string | undefined = (sent?.thread?.messages as Message[] | undefined)?.find((m) => m.direction === 'out' && m.text === outgoing)?.id;
+  const sent = await call(config, f, 'POST', '/api/v1/messages/replies', { threadId, text }, idempotencyKey, deps.signal);
+  const ownId: string | undefined = (sent?.thread?.messages as Message[] | undefined)?.find((m) => m.direction === 'out' && m.text === text)?.id;
   const since = clock() - 5_000;
 
   const started = clock();

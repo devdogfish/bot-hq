@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-const { askMuse, museConfig, museThread, withLanguageNote } = await import('../server/dist/agent/muse-client.js');
+const { askMuse, museConfig, museThread } = await import('../server/dist/agent/muse-client.js');
 const config = { origin: 'https://qs.example.test', key: 'test-muse-key' };
 const channels = { channels: [{ key: 'telegram', museThreadId: null }, { key: 'instagram', museThreadId: 'MuseT1x' }] };
 
@@ -49,7 +49,7 @@ test("asks Muse in its Thread and returns its answer once it stops changing, ign
   const result = await askMuse('Find a road bike', 'hq-muse-key-1', { config, fetch: q.fetch, clock, sleep, pollMs: 1000, quietMs: 3000, timeoutMs: 60_000 });
   assert.deepEqual(result, { threadId: 'MuseT1x', replies: ['Found 3 bikes under $300', 'Want me to message a seller?'] });
   const send = q.calls.find((c) => c.url.endsWith('/api/v1/messages/replies'));
-  assert.deepEqual(JSON.parse(send.init.body), { threadId: 'MuseT1x', text: 'Find a road bike\n\nReply in English.' });
+  assert.deepEqual(JSON.parse(send.init.body), { threadId: 'MuseT1x', text: 'Find a road bike' });
   assert.equal(send.init.headers['idempotency-key'], 'hq-muse-key-1');
 });
 
@@ -65,9 +65,4 @@ test('no answer in time returns no replies; no Muse Thread or a refused send is 
     : Response.json({ error: 'api', message: 'Instagram hourly send cap reached (30 per hour on this Channel).' }, { status: 409 });
   await assert.rejects(askMuse('Hello', 'k4', { config, fetch: capped }), /hourly send cap/);
   await assert.rejects(askMuse('Hello', 'k5', { config: null }), /not configured/);
-});
-
-test('every question asks Muse to answer in English, once', () => {
-  assert.equal(withLanguageNote('Find a bike'), 'Find a bike\n\nReply in English.');
-  assert.equal(withLanguageNote('Reply in English: find a bike'), 'Reply in English: find a bike');
 });
