@@ -96,8 +96,8 @@ Jitsi's own **Invite people** dialog can search and invite the Owner's Agents. B
 2. Add to the Jitsi Meet `config.js`, using the Owner UI origin on port 443:
 
    ```js
-   peopleSearchUrl: 'https://bot-hq.<tailnet>.ts.net/api/jitsi/people',
-   inviteServiceUrl: 'https://bot-hq.<tailnet>.ts.net/api/jitsi/invite',
+   peopleSearchUrl: 'https://bots.girke.dev/api/jitsi/people',
+   inviteServiceUrl: 'https://bots.girke.dev/api/jitsi/invite',
    peopleSearchQueryTypes: ['user'],
    peopleSearchTokenLocation: 'botHqInviteToken',
    ```

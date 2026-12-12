@@ -261,6 +261,14 @@ sudo /usr/local/sbin/activate-bot-hq-release "$revision" &&
   ss -ltn 'sport = :18787'
 ```
 
+> **Now (services VM, Quantself ADR 0126):** the Owner UI is `https://bots.girke.dev`.
+> A Caddy container in the `ts` namespace binds the `bot-hq` tailnet address on 443,
+> gets its certificate by Spaceship DNS-01 and signs the Owner in with
+> `tailscale_auth` (it sets `Tailscale-User-Login`, as Serve did). Serve keeps only
+> :8787. The old `bot-hq.<tailnet>.ts.net` name answers `/api/` for machine callers
+> such as Kuma and redirects the UI. Stack and rollback: Quantself
+> `docs/infra/services-vm.md`. The VM 3100 steps below are the original go-live.
+
 Confirm Node listens on `127.0.0.1:18787`. Configure Serve after the local
 health check and grant review. Port 8787 mounts only `/mcp` and `/api/meeting`.
 Repeating each path in the upstream URL restores the prefix Serve strips.
@@ -300,7 +308,8 @@ addresses in `100.64.0.0/10` on the Agent gateway port `8642`.
 
 In Uptime Kuma on Atlas VM 3358, add one HTTPS GET check every 60 seconds
 for each configured name. Start with
-`https://bot-hq.tail555ca5.ts.net/api/agent-health/tyler`. Require trusted TLS,
+`https://bot-hq.tail555ca5.ts.net/api/agent-health/tyler` (the ts.net name, because
+`bots.girke.dev` refuses tagged nodes such as Kuma). Require trusted TLS,
 HTTP 200, and zero redirects. The route reads the Agent's `/health` from Bot
 HQ on VM 3100.
 It returns 503 when the gateway is unhealthy and 404 for an unconfigured
