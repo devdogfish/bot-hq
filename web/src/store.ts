@@ -9,6 +9,29 @@ export type ModalKind = 'create' | 'search' | 'group' | null;
 
 interface Transcript { generation: number; bySeq: Record<number, Row>; loaded: boolean }
 
+/** A message the Owner just sent, shown at once (optimistic) until its row arrives. */
+export interface Outgoing { key: string; text: string; at: number }
+
+let outgoingCount = 0;
+/** Allowed clock difference between this browser and the server when matching a row to its send. */
+const CLAIM_SKEW_MS = 30_000;
+/** Rows that answer a pending send: their bubble keeps the pending one's key, so it keeps its element (and its send motion). */
+function claimOutbox(botId: string, rows: Row[], outbox: State['outbox'], sentKeys: State['sentKeys']) {
+  let queue = outbox[botId];
+  if (!queue?.length) return null;
+  let keys = sentKeys;
+  for (const r of rows) {
+    const b = r.body;
+    if (b.type !== 'message' || b.role !== 'user' || b.from) continue;
+    // An older message with the same words is not this send's row
+    const i = queue.findIndex((o) => o.text === b.text.trim() && r.createdAt > o.at - CLAIM_SKEW_MS);
+    if (i < 0) continue;
+    keys = { ...keys, [`${botId}:${r.seq}`]: queue[i].key };
+    queue = queue.filter((_, j) => j !== i);
+  }
+  return queue === outbox[botId] ? null : { outbox: { ...outbox, [botId]: queue }, sentKeys: keys };
+}
+
 interface State {
   user: User | null;
   devLogin: boolean;
@@ -21,6 +44,10 @@ interface State {
   live: Record<string, LiveState>;
   selectedBotId: string | null;
   transcripts: Record<string, Transcript>;
+  /** Per Bot: messages sent from this composer whose row has not arrived yet. */
+  outbox: Record<string, Outgoing[]>;
+  /** `<botId>:<seq>` → the pending key the row's bubble was first drawn under. */
+  sentKeys: Record<string, string>;
   routines: Record<string, Routine[]>;
   computer: ComputerState | null;
   /** Bumped on every `connections` event so open views can refetch. */
@@ -50,6 +77,10 @@ interface State {
   loadRoutines(id: string): Promise<void>;
   loadComputer(): Promise<void>;
   upsertRows(botId: string, generation: number, rows: Row[], live?: boolean): void;
+  /** Show the Owner's message at once; returns its key. */
+  queueSend(botId: string, text: string): string;
+  /** The send settled: drop its pending bubble if its row has not taken its place. */
+  settleSend(botId: string, key: string): void;
   setSoundSet(soundSet: SoundSet): Promise<void>;
   handleEvent(ev: ServerEvent): void;
   setModal(m: ModalKind): void;
@@ -78,6 +109,8 @@ export const useStore = create<State>((set, get) => ({
   live: {},
   selectedBotId: lsGet(LS_SELECTED),
   transcripts: {},
+  outbox: {},
+  sentKeys: {},
   routines: {},
   computer: null,
   sseConnected: false,
@@ -195,7 +228,7 @@ export const useStore = create<State>((set, get) => ({
     if (prev && prev.generation === generation) {
       for (const r of Object.values(prev.bySeq)) if (!bySeq[r.seq] || bySeq[r.seq].updatedSeq < r.updatedSeq) bySeq[r.seq] = r;
     }
-    set((s) => ({ transcripts: { ...s.transcripts, [id]: { generation, bySeq, loaded: true } } }));
+    set((s) => ({ transcripts: { ...s.transcripts, [id]: { generation, bySeq, loaded: true } }, ...claimOutbox(id, rows, s.outbox, s.sentKeys) }));
     if (import.meta.env.DEV && new URLSearchParams(location.search).has('fixtures')) {
       import('./dev/fixtures').then((m) => m.injectFixtures());
     }
@@ -238,13 +271,23 @@ export const useStore = create<State>((set, get) => ({
         }
         if (!cur || r.updatedSeq >= cur.updatedSeq) bySeq[r.seq] = r;
       }
-      return { transcripts: { ...s.transcripts, [botId]: { ...base, generation, bySeq } } };
+      return { transcripts: { ...s.transcripts, [botId]: { ...base, generation, bySeq } }, ...claimOutbox(botId, rows, s.outbox, s.sentKeys) };
     });
     if (receive) {
       const role = replySound(botId, get().live[botId]?.startedAt);
       if (role) playSound(role);
     }
     if (reacted) playSound('reaction');
+  },
+
+  queueSend(botId, text) {
+    const key = `out-${++outgoingCount}`;
+    set((s) => ({ outbox: { ...s.outbox, [botId]: [...(s.outbox[botId] ?? []), { key, text: text.trim(), at: Date.now() }] } }));
+    return key;
+  },
+
+  settleSend(botId, key) {
+    set((s) => (s.outbox[botId]?.some((o) => o.key === key) ? { outbox: { ...s.outbox, [botId]: s.outbox[botId].filter((o) => o.key !== key) } } : {}));
   },
 
   async setSoundSet(soundSet) {

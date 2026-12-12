@@ -1,4 +1,5 @@
-import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { arrive, glideToBottom } from '@quantself/chat-motion';
 import type { Bot, LiveState, MessageBody, Row, ToolCallBody } from '@shared/types';
 import { reactionKey, isLiveReaction } from '../lib/liveReactions';
 import { arrivalKey, isArrival } from '../lib/arrivals';
@@ -6,7 +7,6 @@ import { BotAvatar, BotAvatarFor } from '../avatar/BotAvatar';
 import { isWaitingForYou } from '../lib/phrases';
 import { clock, dividerLabel, duration } from '../lib/time';
 import { useStore } from '../store';
-import { land, reducedMotion, retarget, SLIDE_EASING, SLIDE_MS, takeFlight } from '../lib/sendFlight';
 import { CardRow } from './cards/Cards';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
@@ -36,13 +36,14 @@ function routineFailureAt(rows: Row[], index: number) {
   return { start, error };
 }
 
-/** Turns rows into render items, grouping neighboring messages, steps and repeated routine failures. */
-function buildItems(rows: Row[]): Item[] {
+/** Turns rows into render items, grouping neighboring messages, steps and repeated routine failures. `keyOf` keeps a
+ *  sent message's pending key once its row arrives. */
+function buildItems(rows: Row[], keyOf: (row: Row) => string = (row) => String(row.seq)): Item[] {
   const items: Item[] = [];
   let prevTs = 0;
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
-    if (!prevTs || row.createdAt - prevTs > DIVIDER_GAP) items.push({ kind: 'divider', key: `d${row.seq}`, ts: row.createdAt });
+    if (!prevTs || row.createdAt - prevTs > DIVIDER_GAP) items.push({ kind: 'divider', key: `d${keyOf(row)}`, ts: row.createdAt });
     const before = prevTs;
     prevTs = row.createdAt;
     const last = items[items.length - 1];
@@ -81,7 +82,7 @@ function buildItems(rows: Row[]): Item[] {
       const lastBody = lastRow?.body as MessageBody | undefined;
       const lastSender = lastBody ? (lastBody.from ? `${lastBody.from.kind}:${lastBody.from.id}` : lastBody.role) : null;
       if (last?.kind === 'group' && lastSender === sender && row.createdAt - lastRow!.createdAt < GROUP_GAP) last.rows.push(row);
-      else items.push({ kind: 'group', key: `g${row.seq}`, side, from: b.from, rows: [row] });
+      else items.push({ kind: 'group', key: `g${keyOf(row)}`, side, from: b.from, rows: [row] });
       continue;
     }
     items.push({ kind: 'row', key: `r${row.seq}`, row });
@@ -107,9 +108,6 @@ function Tapback({ reaction, liveKey }: { reaction: NonNullable<MessageBody['rea
   );
 }
 
-/** Bubbles just sent from the composer, waiting for the transcript to settle its layout and fly them in. */
-const flights: { flight: NonNullable<ReturnType<typeof takeFlight>>; bubble: HTMLElement }[] = [];
-
 /** How long a touch must rest on a bubble to open its actions, like a press-and-hold in Messages. */
 const LONG_PRESS_MS = 450;
 
@@ -120,23 +118,18 @@ const Bubble = memo(function Bubble({ row, side, pos, onActions }: { row: Row; s
   const wrap = useRef<HTMLDivElement>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
   const cancelPress = () => { if (press.current) { clearTimeout(press.current.timer); press.current = null; } };
-  const actionable = !b.streaming && !!b.text;
-  const [arriving] = useState(() => side === 'left' && isArrival(arrivalKey(row.botId, row.seq)));
+  const actionable = !b.streaming && !!b.text && row.seq >= 0; // a pending send (negative seq) has no row yet
   const open = (el: HTMLElement, mode: ActionsMode) => { if (actionable) onActions(row, el, mode); };
-  // A message just sent from the composer turns from the typed text into this bubble. Hidden until the
-  // Transcript (whose layout effect runs after this one) has pinned the scroll and starts the flight.
+  // A finished Agent reply that just arrived rises in (the shared Messages motion). The Owner's own message flies in
+  // from the composer instead (Composer).
   useLayoutEffect(() => {
-    const el = wrap.current?.firstElementChild as HTMLElement | null;
-    if (side !== 'right' || !el || !b.text) return;
-    const flight = takeFlight(row.botId, b.text);
-    if (!flight) return;
-    el.style.opacity = '0';
-    flights.push({ flight, bubble: el });
+    const el = wrap.current?.firstElementChild;
+    if (el && side === 'left' && isArrival(arrivalKey(row.botId, row.seq))) arrive(el, 'theirs');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div ref={wrap} className={`bubble-wrap is-${side}`}>
       <div
-        className={`bubble is-${side === 'right' ? 'user' : 'agent'}${pos}${b.streaming ? ' is-streaming' : ''}${arriving ? ' is-arriving' : ''}`}
+        className={`bubble is-${side === 'right' ? 'user' : 'agent'}${pos}${b.streaming ? ' is-streaming' : ''}`}
         tabIndex={actionable ? 0 : undefined}
         aria-label={actionable ? 'Message. Press Shift+F10 for actions.' : undefined}
         onContextMenu={(e) => { if (!actionable) return; e.preventDefault(); open(e.currentTarget, 'menu'); }}
@@ -289,49 +282,36 @@ export function Transcript({ bot, rows, loaded, running }: Props) {
   const shown = useMemo(() => running
     ? rows.filter((r) => !(r.body.type === 'message' && r.body.role === 'assistant' && r.body.streaming))
     : rows, [rows, running]);
-  const items = useMemo(() => buildItems(shown), [shown]);
+  // Messages just sent show at once, before their row arrives, and keep their element when it does.
+  const outbox = useStore((s) => s.outbox[bot.id]);
+  const sentKeys = useStore((s) => s.sentKeys);
+  const withPending = useMemo<Row[]>(() => (outbox?.length ? [...shown, ...outbox.map((o, i) => ({
+    botId: bot.id, generation: 0, seq: -1 - i, updatedSeq: 0, kind: 'message' as const, createdAt: o.at,
+    body: { type: 'message' as const, role: 'user' as const, text: o.text },
+  }))] : shown), [shown, outbox, bot.id]);
+  const keyOf = useCallback((r: Row) => (r.seq < 0 ? outbox![-1 - r.seq].key : sentKeys[`${bot.id}:${r.seq}`] ?? String(r.seq)), [outbox, sentKeys, bot.id]);
+  const items = useMemo(() => buildItems(withPending, keyOf), [withPending, keyOf]);
   const receipt = useMemo(() => readReceipt(rows), [rows]);
   const [actions, setActions] = useState<{ row: Row; anchor: HTMLElement; mode: ActionsMode } | null>(null);
   const openActions = useCallback<OpenActions>((row, anchor, mode) => setActions({ row, anchor, mode }), []);
   const closeActions = useCallback(() => setActions(null), []);
 
-  const colRef = useRef<HTMLDivElement>(null);
-  // The last item and its distance from the bottom of the list after the previous render. When new content
-  // pushes it up, the list slides up from where it was (like Messages) instead of jumping.
-  const anchor = useRef<{ el: Element; dist: number; botId: string; count: number } | null>(null);
-
-  // Keep pinned to the bottom while new content arrives, unless the user scrolled up.
+  // Open at the bottom; afterwards new content glides the list there while the reader follows it (the shared
+  // Messages motion). A sent message's flight has already pinned the list, so its glide does nothing.
+  const openedFor = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    const col = colRef.current;
-    if (!el || !col) return;
-    // Sending always brings the conversation to the bottom, like Messages.
-    if (flights.length) stick.current = true;
-    const prev = anchor.current;
-    const slide = stick.current && prev && prev.botId === bot.id && shown.length > prev.count && prev.el.isConnected && !reducedMotion()
-      ? col.offsetHeight - (prev.el as HTMLElement).offsetTop - prev.dist
-      : 0;
-    // A slide still under way continues from where it is now.
-    const now = new DOMMatrixReadOnly(getComputedStyle(col).transform).m42;
-    if (slide) col.getAnimations().forEach((a) => a.cancel());
-    if (stick.current) el.scrollTop = el.scrollHeight;
-    // Layout is final here: send the new bubbles from the composer to their resting place.
-    const colOffset = new DOMMatrixReadOnly(getComputedStyle(col).transform).m42;
-    retarget(colOffset);
-    for (const f of flights.splice(0)) if (f.bubble.isConnected) land(f.flight, f.bubble, colOffset); else f.flight.ghost.remove();
-    const offset = slide > 0 ? slide + now : 0;
-    if (offset > 0.5) {
-      col.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }], { duration: SLIDE_MS, easing: SLIDE_EASING });
-    }
-    const last = col.lastElementChild as HTMLElement | null;
-    anchor.current = last ? { el: last, dist: col.offsetHeight - last.offsetTop, botId: bot.id, count: shown.length } : null;
-  });
-  // Jump to bottom when switching bots.
-  useLayoutEffect(() => {
+    if (!el || !loaded || openedFor.current === bot.id) return;
+    openedFor.current = bot.id;
     stick.current = true;
+    el.scrollTop = el.scrollHeight;
+  }, [bot.id, loaded]);
+  const last = withPending[withPending.length - 1];
+  const contentKey = `${bot.id}|${withPending.length}|${last?.seq}|${last?.updatedSeq}`;
+  useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [bot.id]);
+    if (el && stick.current && openedFor.current === bot.id) glideToBottom(el);
+  }, [contentKey]); // eslint-disable-line react-hooks/exhaustive-deps -- runs when the shown content changes
 
   const onScroll = () => {
     const el = scrollRef.current!;
@@ -348,7 +328,7 @@ export function Transcript({ bot, rows, loaded, running }: Props) {
   return (
     <div className="transcript-wrap">
     <div className="transcript" ref={scrollRef} onScroll={onScroll}>
-      <div className="transcript__col" ref={colRef}>
+      <div className="transcript__col">
         {loaded && rows.length === 0 && <EmptyChat bot={bot} />}
         {items.map((it) => {
           switch (it.kind) {
@@ -365,7 +345,7 @@ export function Transcript({ bot, rows, loaded, running }: Props) {
                 <div key={it.key} className={`group is-${it.side}`}>
                   {it.from && <SenderLabel from={it.from} />}
                   {it.rows.map((r, i) => (
-                    <Fragment key={r.seq}><Bubble row={r} side={it.side} pos={cornerClass(i, it.rows.length)} onActions={openActions} /></Fragment>
+                    <Fragment key={keyOf(r)}><Bubble row={r} side={it.side} pos={cornerClass(i, it.rows.length)} onActions={openActions} /></Fragment>
                   ))}
                   {receipt && it.rows.some((r) => r.seq === receipt.seq) && (
                     <div className="read-receipt" aria-live="polite">Read {clock(receipt.at)}</div>

@@ -5,7 +5,8 @@ import { ArrowUp, AudioLines, Mic, Plus, Square } from 'lucide-react';
 import { Menu } from './Menu';
 import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
 import { useDictation } from '../voice/dictation';
-import { cancelSent, markSent } from '../lib/sendFlight';
+import { flySent } from '@quantself/chat-motion';
+import { useStore } from '../store';
 import { playSound } from '../lib/sounds';
 
 const MAX_H = 200;
@@ -61,18 +62,22 @@ export function Composer({ bot, running, pausePending }: { bot: Bot; running: bo
     const t = text.trim();
     if (!t || sending || blocked) return;
     setSending(true); setError(null);
-    // Like Messages, the text leaves the input the moment you send; it comes back if the send fails.
-    if (ref.current) markSent(bot.id, t, ref.current);
+    // Like Messages, the text leaves the input the moment you send and becomes its bubble (shown at once, before
+    // the server answers); it comes back to the input if the send fails.
+    const col = ref.current?.closest('.chat')?.querySelector('.transcript__col');
+    if (ref.current && col) flySent({ from: ref.current, within: col, bubble: '.bubble.is-user', row: (b) => b.closest<HTMLElement>('.bubble-wrap') });
+    const key = useStore.getState().queueSend(bot.id, t);
     playSound('send');
     setText('');
     drafts.delete(bot.id);
     try {
-      await api.send(bot.id, t, mode);
+      const { row } = await api.send(bot.id, t, mode);
+      useStore.getState().upsertRows(bot.id, row.generation, [row]);
     } catch (e) {
-      cancelSent(bot.id, t);
       setText((current) => current || text);
       setError((e as Error).message || 'Message failed to send');
     } finally {
+      useStore.getState().settleSend(bot.id, key);
       setSending(false);
       ref.current?.focus();
     }
@@ -100,8 +105,20 @@ export function Composer({ bot, running, pausePending }: { bot: Bot; running: bo
 
   const hasText = text.trim().length > 0;
 
+  // The transcript runs on under the composer (so a sent bubble can rise from the field); it needs the composer's height.
+  const area = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = area.current, chat = el?.parentElement;
+    if (!el || !chat) return;
+    const measure = () => chat.style.setProperty('--composer-h', `${el.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => { observer.disconnect(); chat.style.removeProperty('--composer-h'); };
+  }, []);
+
   return (
-    <div className="composer-area">
+    <div ref={area} className="composer-area">
       {error && <div className="composer__error">{error} <button type="button" className="link-btn" onClick={() => setError(null)}>Dismiss</button></div>}
       <div className={`composer${stacked ? ' is-stacked' : ''}`}>
         <textarea
