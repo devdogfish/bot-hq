@@ -26,7 +26,6 @@ export interface Bot {
   archivedAt: number | null;
   paused: boolean;
   draftOnlyAvailable?: boolean;
-  /** The Personal Assistant (James). Kept apart from the business Agents (Quantself ADR 0060). */
   /** 'room' = group chat (members answer instead of the bot itself). 'muse' = Meta's Muse agent through its chat in
    *  Quantself Messages (Quantself ADR 0115): no engine, screen, tasks or memory. */
   kind?: 'agent' | 'room' | 'muse';

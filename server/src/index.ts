@@ -15,7 +15,7 @@ import { initSubagents } from './agent/subagents.js';
 import { initRooms } from './agent/rooms.js';
 import { checkinsApi } from './routes-proactive.js';
 import { roomsApi } from './routes-rooms.js';
-import { enqueue, expireStaleApprovals, isBotBusy } from './agent/loop.js';
+import { enqueue, expireStaleApprovals } from './agent/loop.js';
 import { desSelfTest } from '@quantself/agent-screen/desktop/relay';
 import { configApi } from './routes-config.js';
 import { secureInputApi } from './routes-secure-input.js';
@@ -73,7 +73,7 @@ try { ensureMuseBot(); } catch (e) { console.warn('[muse] could not add the Muse
 // BOTHQ_NO_SCHEDULER=1 (or the older GROKBOT_NO_SCHEDULER=1) for extra dev/test servers sharing a database copy.
 const schedulerEnabled = renamedEnv('NO_SCHEDULER') !== '1';
 if (schedulerEnabled) {
-  initRoutines(enqueue, isBotBusy);
+  initRoutines(enqueue);
   initProactive(enqueue);
 } else console.log('[bothq] scheduler disabled (BOTHQ_NO_SCHEDULER=1)');
 initEngines();

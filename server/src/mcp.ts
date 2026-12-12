@@ -1,11 +1,8 @@
 import { Hono } from 'hono';
 import { activePauseRevision, getBotRow } from './store.js';
 import { mcpCaller } from './lib/mcp-auth.js';
-import { claimToolRow, enqueueBotMessage, markSilent, noteToolOutcome, stageOwnerEmail, stageSecureInput, turnDepth } from './agent/loop.js';
+import { claimToolRow, enqueueBotMessage, markSilent, noteToolOutcome, stageSecureInput, turnDepth } from './agent/loop.js';
 import { toolMap, TOOLS, type ToolCtx } from './agent/tools.js';
-import { OWNER_EMAIL_TOOL } from './agent/owner-email-policy.js';
-import { ownerEmailRole } from './agent/owner-email.js';
-import { JOBS_MONITOR_TOOL, jobsMonitorCommand } from './jobs-monitor.js';
 import { SECURE_INPUT_TOOL } from './secure-input.js';
 
 /**
@@ -28,10 +25,8 @@ async function callTool(botId: string | null, rawName: string, args: any): Promi
   const bot = botId ? getBotRow(botId) : null;
   if (!botId || !bot) return text('The team app has no bot for this agent yet. Ask the user to open the app once, then try again.', true);
   if (bot.paused) return text(PAUSED, true);
-  if (rawName === JOBS_MONITOR_TOOL) return text(JSON.stringify(jobsMonitorCommand(botId, args)));
   const userId: string = bot.user_id;
   const name = [...toolMap.keys()].find((k) => k.toLowerCase() === rawName.toLowerCase()) ?? rawName;
-  if (name === OWNER_EMAIL_TOOL) return text(JSON.stringify(stageOwnerEmail(botId, args)));
   if (name === SECURE_INPUT_TOOL) {
     const result = stageSecureInput(botId, args);
     return 'error' in result ? text(result.error, true) : text(JSON.stringify(result));
@@ -85,7 +80,6 @@ async function handle(msg: any, botId: string | null): Promise<object | null> {
     case 'tools/list':
       if (botId && getBotRow(botId)?.paused) return rpcError(id, -32002, PAUSED);
       return { jsonrpc: '2.0', id, result: { tools: TOOLS
-        .filter((t) => t.name !== OWNER_EMAIL_TOOL || ownerEmailRole(botId))
         .map((t) => ({ name: t.name, description: t.description, inputSchema: t.parameters })) } };
     case 'tools/call': {
       const name = params?.name;

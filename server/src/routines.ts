@@ -4,16 +4,13 @@ import { hub } from './lib/hub.js';
 import { appendRow } from './store.js';
 import type { Routine } from './types.js';
 import type { EnqueueTurn } from './agent/loop.js';
-import { checkJobsMonitorHealth, isJobsMonitor } from './jobs-monitor.js';
 
 const jobs = new Map<string, Cron>();
 const FAILURE_LIMIT = 3;
 let enqueueFn: EnqueueTurn | null = null;
-let botBusy: (botId: string) => boolean;
 
-export function initRoutines(enqueue: EnqueueTurn, isBusy = (_botId: string) => false) {
+export function initRoutines(enqueue: EnqueueTurn) {
   enqueueFn = enqueue;
-  botBusy = isBusy;
   const all = db.prepare("SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.enabled=1 AND b.archived_at IS NULL AND r.schedule NOT LIKE 'event:%'").all() as any[];
   for (const r of all) scheduleRoutine({ id: r.id, botId: r.bot_id, name: r.name, prompt: r.prompt, schedule: r.schedule, timezone: r.timezone } as Routine);
   console.log(`[routines] scheduled ${jobs.size}`);
@@ -35,7 +32,6 @@ export function scheduleRoutine(r: Pick<Routine, 'id' | 'botId' | 'name' | 'prom
   try {
     const job = new Cron(r.schedule, { timezone: r.timezone || 'UTC', protect: true }, () => runRoutine(r.id));
     jobs.set(r.id, job);
-    if (isJobsMonitor(r.botId, r.name)) checkJobsMonitorHealth(r.botId);
   } catch (e) {
     console.warn('[routines] bad schedule', r.id, r.schedule, (e as Error).message);
   }
@@ -94,11 +90,6 @@ export function recordRoutineResult(id: string, revision: number, userId: string
 export function runRoutine(id: string, manual = false) {
   const r = db.prepare('SELECT r.* FROM routines r JOIN bots b ON b.id=r.bot_id WHERE r.id=? AND b.archived_at IS NULL').get(id) as any;
   if (!r || !enqueueFn || (!r.enabled && !manual) || r.schedule.startsWith('event:')) return;
-  if (isJobsMonitor(r.bot_id, r.name)) {
-    if (!r.enabled) return;
-    checkJobsMonitorHealth(r.bot_id);
-    if (botBusy(r.bot_id)) return;
-  }
   if (!enqueueFn(r.bot_id, { type: 'routine', routineId: id, name: r.name, prompt: r.prompt, runRevision: r.run_revision })) return;
   recordRoutineRun(r.bot_id, id, r.name);
 }

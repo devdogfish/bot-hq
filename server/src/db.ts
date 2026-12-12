@@ -96,19 +96,6 @@ CREATE TABLE IF NOT EXISTS secure_input_requests (
 );
 CREATE INDEX IF NOT EXISTS secure_input_notifications
   ON secure_input_requests(bot_id, generation, connection_id) WHERE notified=0 AND status<>'pending';
-CREATE TABLE IF NOT EXISTS owner_email_sends (
-  bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
-  generation INTEGER NOT NULL,
-  owner_seq INTEGER NOT NULL,
-  payload_hash TEXT NOT NULL,
-  status TEXT NOT NULL,
-  message_id TEXT,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (bot_id, generation, owner_seq)
-);
-CREATE INDEX IF NOT EXISTS owner_email_unresolved ON owner_email_sends(bot_id)
-  WHERE status IN ('sending','uncertain');
 CREATE TABLE IF NOT EXISTS routines (
   id TEXT PRIMARY KEY,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
@@ -145,13 +132,6 @@ CREATE TABLE IF NOT EXISTS pending_routine_events (
   payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pending_routine_events_batch ON pending_routine_events(batch_id);
-CREATE TABLE IF NOT EXISTS jobs_monitor (
-  bot_id TEXT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
-  uidvalidity INTEGER,
-  after_uid INTEGER NOT NULL DEFAULT 0,
-  checked_at INTEGER NOT NULL,
-  alert TEXT
-);
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,

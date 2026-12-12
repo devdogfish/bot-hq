@@ -28,14 +28,13 @@ export const humanizeToolkit = (slug: string) => KNOWN[slug.toLowerCase()] ?? sl
 
 const APPROVAL_OUTCOME: Record<string, string> = { allowed: 'Allowed once', session: 'Allowed for this chat', always: 'Always allowed', denied: 'Not allowed', expired: 'Expired', unconfirmed: 'Decision unconfirmed' };
 const LEGACY_APPROVAL_CHOICES: ApprovalChoice[] = ['deny', 'once'];
-const EMAIL_SEND_TOOL = /(?:^|__)(?:send_owner_email|stage_personal_reply|gmail_send_email)$/i;
 
 export function ApprovalCard({ body }: { body: Card<'approval'> }) {
   const { busy, error, run } = useBusy();
   const [menuOpen, setMenuOpen] = useState(false);
   const pending = body.status === 'pending';
   const choices = body.choices ?? LEGACY_APPROVAL_CHOICES;
-  const canAlwaysAllow = choices.includes('always') && !EMAIL_SEND_TOOL.test(body.tool);
+  const canAlwaysAllow = choices.includes('always');
   const decide = (decision: ApprovalChoice) => run(decision, () => api.approve(body.approvalId, decision));
   const name = body.toolkit ? humanizeToolkit(body.toolkit) : prettyTool(body.tool);
   return (

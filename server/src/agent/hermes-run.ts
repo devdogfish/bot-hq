@@ -3,10 +3,8 @@ import type { Engine } from '../engine.js';
 import type { ApprovalChoice } from '../types.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const OWNER_EMAIL_TRANSCRIPT_TOOL = 'mcp__hq__send_owner_email';
-export const SECURE_INPUT_TRANSCRIPT_TOOL = 'mcp__hq__request_secure_input';
+const SECURE_INPUT_TRANSCRIPT_TOOL = 'mcp__hq__request_secure_input';
 const TOOL_WRAPPER_END = '\n</untrusted_tool_result>';
-type TranscriptTool = typeof OWNER_EMAIL_TRANSCRIPT_TOOL | typeof SECURE_INPUT_TRANSCRIPT_TOOL;
 
 export interface ApprovalPrompt {
   promptId: string;
@@ -107,11 +105,7 @@ export class HermesRun {
   }
 
   /** Pinned Hermes can omit a canonical tool result from SSE. Read only this run's latest messages. */
-  async toolResult(callId: string, transcriptTool: TranscriptTool = OWNER_EMAIL_TRANSCRIPT_TOOL): Promise<unknown> {
-    return (await this.toolResults([callId], transcriptTool)).get(callId);
-  }
-
-  async toolResults(callIds: string[], transcriptTool: TranscriptTool) {
+  async toolResults(callIds: string[]) {
     const results = new Map<string, unknown>();
     if (!callIds.length || !this.runId || this.stopRequested) return results;
     const signal = AbortSignal.any([this.stream.signal, AbortSignal.timeout(4000)]);
@@ -120,8 +114,7 @@ export class HermesRun {
       const session = status?.session_id;
       if (status?.run_id !== decodeURIComponent(this.runId)
           || typeof session !== 'string' || !/^[\w-]{1,150}$/.test(session)) return results;
-      const limit = transcriptTool === SECURE_INPUT_TRANSCRIPT_TOOL ? 32 : 8;
-      const path = `/api/sessions/${encodeURIComponent(session)}/messages?order=latest&limit=${limit}`;
+      const path = `/api/sessions/${encodeURIComponent(session)}/messages?order=latest&limit=32`;
       const missing = new Set(callIds);
       // The progress callback can precede storage of the corresponding tool row.
       for (let attempt = 0; attempt < 2 && missing.size && !this.stopRequested; attempt++) {
@@ -133,8 +126,8 @@ export class HermesRun {
             && typeof row.tool_call_id === 'string' && row.tool_call_id.split('|').some((id: string) => id.trim() === callId));
           if (!matches.length) continue;
           missing.delete(callId);
-          if (matches.length === 1 && matches[0].tool_name === transcriptTool) {
-            results.set(callId, unwrapToolResult(matches[0].content, transcriptTool));
+          if (matches.length === 1 && matches[0].tool_name === SECURE_INPUT_TRANSCRIPT_TOOL) {
+            results.set(callId, unwrapToolResult(matches[0].content));
           }
         }
       }
@@ -177,9 +170,9 @@ export class HermesRun {
   }
 }
 
-function unwrapToolResult(content: unknown, transcriptTool: TranscriptTool) {
+function unwrapToolResult(content: unknown) {
   if (typeof content !== 'string' || !content.startsWith('<untrusted_tool_result')) return content;
-  const start = `<untrusted_tool_result source="${transcriptTool}">\n`;
+  const start = `<untrusted_tool_result source="${SECURE_INPUT_TRANSCRIPT_TOOL}">\n`;
   if (content.length > 500 || !content.startsWith(start) || !content.endsWith(TOOL_WRAPPER_END)) return;
   // The gateway stores its warning on one line, then a blank line and the original MCP JSON.
   const separator = content.indexOf('\n\n', start.length);

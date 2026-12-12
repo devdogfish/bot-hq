@@ -13,7 +13,7 @@ import { VoiceCallBar } from './VoiceCallBar';
 import { ChevronLeft, Phone } from 'lucide-react';
 import { isCallActive, startCall, useVoice } from '../voice/call';
 
-/** The Alfred header shows only the first name: "James", not "James Diaz · Personal Assistant". */
+/** The Alfred header shows only the first name: "Robin", not "Robin Diaz · Personal Assistant". */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 export function ChatView() {

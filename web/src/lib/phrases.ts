@@ -71,7 +71,7 @@ export function isWaitingForYou(live: LiveState | undefined): boolean {
   return !!live && (!!live.awaiting || live.activity?.kind === 'waiting_for_you');
 }
 
-/** Short status word for the pill: "Thinking", "Browsing", "Working in Gmail", "Needs you". */
+/** Short status word for the pill: "Thinking", "Browsing", "Working in Slack", "Needs you". */
 export function activityStatus(live: LiveState, rows: Row[]): string {
   if (isWaitingForYou(live)) return 'Needs you';
   const a = live.activity;

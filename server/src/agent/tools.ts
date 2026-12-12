@@ -8,7 +8,6 @@ import { scheduleRoutine, setRoutineEnabled, unscheduleRoutine, validateRoutineS
 import { setCheckins } from '../proactive.js';
 import { createRoom, postToRoom } from './rooms.js';
 import type { ActivityKind } from '../types.js';
-import { OWNER_EMAIL_TOOL } from './owner-email-policy.js';
 import { SECURE_INPUT_KINDS, SECURE_INPUT_TOOL } from '../secure-input.js';
 import { REACT_TOOL, REACT_TOOL_DESCRIPTION, REACT_TOOL_PARAMETERS, reactToMessage } from './reactions.js';
 
@@ -40,7 +39,7 @@ interface ToolDef {
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
-/** A Bot by its exact name, else by a first name only one active Bot has ("James" for "James Diaz"). */
+/** A Bot by its exact name, else by a first name only one active Bot has ("Robin" for "Robin Diaz"). */
 function botByName(userId: string, name: string) {
   const exact = db.prepare('SELECT * FROM bots WHERE user_id=? AND lower(name)=lower(?)').get(userId, name.trim()) as any;
   if (exact || !name.trim() || /\s/.test(name.trim())) return exact;
@@ -105,17 +104,6 @@ export const TOOLS: ToolDef[] = [
     }, ['kind', 'site', 'label', 'reason', 'one_time']),
     activity: 'waiting_for_you',
     label: 'Requesting secure input',
-  },
-  {
-    name: OWNER_EMAIL_TOOL,
-    description: "Stage a plain-text email for Bot HQ to send to the Owner's configured addresses when they ask in this chat. Use the provided request_id. A staged result is a proposal. Bot HQ will show whether the email was accepted.",
-    parameters: obj({
-      request_id: { type: 'string', description: 'The Owner email request reference from this Bot HQ turn.' },
-      subject: { type: 'string', maxLength: 200 },
-      body: { type: 'string', maxLength: 10000, description: 'Plain-text email body.' },
-    }, ['request_id', 'subject', 'body']),
-    activity: 'working',
-    label: 'Emailing the Owner',
   },
   {
     name: 'save_file',
