@@ -9,7 +9,7 @@ import { beginCall, finishMeeting, ownCall, relayVoiceTool, voiceInstructions } 
 import { defaultVoiceFor } from '../voice/providers.js';
 import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
-import { takeLanded } from './landed.js';
+import { waitLanded } from './landed.js';
 import { startXaiSession, xaiProvider } from '../voice/xai.js';
 import { decideTurn } from './gate.js';
 
@@ -208,14 +208,16 @@ meetingApi.post('/tool', ...meetingRequest(16 * 1024, 12), (c) => {
   return c.json(relayVoiceTool(bot, name, args, call));
 });
 
-// Finished work the Agent started from this meeting, for its voice to report.
-meetingApi.post('/updates', ...meetingRequest(2 * 1024, 40), (c) => {
-  const request = callRequest.safeParse(c.get('body'));
+// Finished work the Agent started from this meeting, for its voice to report. With `wait` the request is held until a
+// note lands (up to 25 s), so a result reaches the call the moment it exists instead of on the bridge's next poll.
+const updatesRequest = callRequest.extend({ wait: z.number().min(0).max(25).optional() });
+meetingApi.post('/updates', ...meetingRequest(2 * 1024, 40), async (c) => {
+  const request = updatesRequest.safeParse(c.get('body'));
   if (!request.success) return c.json({ error: 'Invalid updates request' }, 400);
   const call = meetingCall(c.get('bot'), request.data.call_id);
   if (!call) return c.json({ error: 'Call not found' }, 404);
   call.lastActivityAt = Date.now();
-  return c.json({ notes: takeLanded(call.id) });
+  return c.json({ notes: await waitLanded(call.id, (request.data.wait ?? 0) * 1000) });
 });
 
 meetingApi.post('/end', ...meetingRequest(2 * 1024 * 1024, 12), (c) => {

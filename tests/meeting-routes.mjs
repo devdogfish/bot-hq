@@ -229,6 +229,13 @@ test('tool relay queues work only for the bound bot and rejects cross-mode call 
   pushLanded(call_id, 'Canva is open and my screen is shared.');
   assert.deepEqual((await meetingPost('updates', { call_id })).notes, ['Canva is open and my screen is shared.']);
   assert.deepEqual((await meetingPost('updates', { call_id })).notes, []);
+  // With wait, the request is held and answers the moment a note lands (pushed, not polled).
+  const held = meetingPost('updates', { call_id, wait: 5 });
+  await delay(30);
+  const pushedAt = Date.now();
+  pushLanded(call_id, 'The draft is ready.');
+  assert.deepEqual((await held).notes, ['The draft is ready.']);
+  assert.ok(Date.now() - pushedAt < 1000);
   // One-to-one: the bridge vouches for the host on the tool call itself.
   assert.match((await meetingPost('tool', { ...tool, host: false })).output, /only the meeting host/);
 
