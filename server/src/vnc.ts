@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { createDesktopRelay, type UpstreamSocket } from '@quantself/agent-screen/desktop/relay';
+import { createDesktopRelay, vncAuthResponse, type UpstreamSocket } from '@quantself/agent-screen/desktop/relay';
 import { db } from './db.js';
 import { userFromCookieHeader } from './lib/auth.js';
 import { screenFor } from './computer.js';
@@ -41,6 +41,35 @@ const relay = createDesktopRelay<IncomingMessage, Agent>({
   connect: (url) => new WebSocket(url, ['binary'], { handshakeTimeout: 8_000 }) as unknown as UpstreamSocket,
   log: (message) => console.warn('[vnc]', message),
 });
+
+const RELEASE_TIMEOUT_MS = 3_000;
+
+/**
+ * Return control: tells the Agent's screen bridge (Quantself, hermes-modules/agent-screen) that the user is done, so its
+ * lease goes back now. Without this the bridge waits 15 s, as for a dropped connection. The bridge closes with 1000 once
+ * it released. True when it did.
+ */
+export function releaseScreen(userId: string, botId: string): Promise<boolean> {
+  const screen = screenFor(userId, botId);
+  if (!screen) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const url = new URL(screen.url);
+    url.searchParams.set('mode', 'release');
+    const ws = new WebSocket(url, ['binary'], { handshakeTimeout: RELEASE_TIMEOUT_MS });
+    const timer = setTimeout(() => ws.terminate(), RELEASE_TIMEOUT_MS);
+    let step = 0;
+    // The bridge sends one message per RFB step: version, security types, challenge, result.
+    ws.on('message', (data: Buffer) => {
+      step += 1;
+      if (step === 1) ws.send(Buffer.from('RFB 003.008\n'));
+      else if (step === 2) ws.send(Uint8Array.of(2));
+      else if (step === 3) ws.send(vncAuthResponse(screen.password, new Uint8Array(data)));
+      else if (step === 4) ws.send(Uint8Array.of(1));
+    });
+    ws.on('error', (error) => console.warn('[vnc] release:', error.message));
+    ws.on('close', (code) => { clearTimeout(timer); resolve(step === 4 && code === 1000); });
+  });
+}
 
 export function attachVncRelay(server: Server) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, handleProtocols: (protocols) => (protocols.has('binary') ? 'binary' : false) });

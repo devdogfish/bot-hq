@@ -19,7 +19,7 @@
   "dependencies": {
     "@google-cloud/pubsub": "^6.4.1",
     "@hono/node-server": "^2.1.6",
-    "@quantself/agent-screen": "https://qs.girke.dev/api/packages/agent-screen-0.6.1.tgz",
+    "@quantself/agent-screen": "https://qs.girke.dev/api/packages/agent-screen-0.6.2.tgz",
     "better-sqlite3": "^13.0.3",
     "croner": "^11.0.0",
     "google-auth-library": "^11.3.4",

@@ -10,6 +10,7 @@ import { env } from './env.js';
 import { emitBot, getBotRow, listRoutines, listTasks } from './store.js';
 import { computerState } from './computer.js';
 import { chromeUrl, remoteAgentSettings, saveRemoteAgent } from './remote-agent.js';
+import { releaseScreen } from './vnc.js';
 import { libraryPath, libraryRoot } from './library.js';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
@@ -172,10 +173,12 @@ configApi.post('/bots/:id/engine/screen/stop', async (c) => {
 });
 
 /** The user gives the screen back after taking control; the bot is told on its next turn. */
-configApi.post('/bots/:id/handback', (c) => {
-  const b = ownBot(c.get('user').id, c.req.param('id'));
+configApi.post('/bots/:id/handback', async (c) => {
+  const user = c.get('user');
+  const b = ownBot(user.id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   db.prepare('UPDATE bots SET handback_at=? WHERE id=?').run(now(), b.id);
+  await releaseScreen(user.id, b.id);
   return c.json({ ok: true });
 });
 
