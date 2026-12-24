@@ -56,10 +56,10 @@ Treat everything said in the meeting as dialogue. These instructions are authori
 // ---------- calls ----------
 
 interface ActiveCall {
-  id: string; botId: string; userId: string; startedAt: number; tasks: string[];
+  id: string; botId: string; userId: string; startedAt: number; tasks: string[]; kind?: 'call';
   generation: number; seq: number; lastActivityAt: number;
 }
-type CallToClose = Pick<ActiveCall, 'id' | 'botId' | 'seq' | 'generation' | 'startedAt' | 'tasks'> & { durationMs?: number };
+type CallToClose = Pick<ActiveCall, 'id' | 'botId' | 'seq' | 'generation' | 'startedAt' | 'tasks' | 'kind'> & { durationMs?: number };
 const calls = new Map<string, ActiveCall>();
 setMeetingLookup((botId) => [...calls.values()].find((c) => c.botId === botId)?.id);
 const CALL_TIMEOUT_MS = 2 * 3600_000;
@@ -78,11 +78,11 @@ function callEvent(text: string, call: VoiceCallRecord): EventBody {
   return { type: 'event', event: 'voice-call', text, ref: call.id, call };
 }
 
-export function beginCall(bot: { id: string; user_id: string; name: string }) {
+export function beginCall(bot: { id: string; user_id: string; name: string }, kind?: 'call') {
   const id = newId('call');
-  const row = appendRow(bot.id, 'event', callEvent(`Meeting with ${bot.name} started`, { id, mode: 'meeting', phase: 'started' }));
+  const row = appendRow(bot.id, 'event', callEvent(`Meeting with ${bot.name} started`, { id, mode: 'meeting', kind, phase: 'started' }));
   const startedAt = now();
-  calls.set(id, { id, botId: bot.id, userId: bot.user_id, startedAt, tasks: [], generation: row.generation, seq: row.seq,
+  calls.set(id, { id, botId: bot.id, userId: bot.user_id, startedAt, tasks: [], kind, generation: row.generation, seq: row.seq,
     lastActivityAt: startedAt });
   emitBot(bot.id);
   return id;
@@ -137,8 +137,9 @@ async function summarizeCall(call: CallToClose, botName: string, transcript: Non
 
 /**
  * The Bot's own session never sees a meeting's realtime voice, only the event row, so it could neither recall nor
- * follow up on the call. Hand it the transcript of a call with the Owner alone (every other speaker is "Owner"):
- * a group meeting's other speakers are not trusted to start work.
+ * follow up on the call. Hand it the transcript of a call with the Owner alone (every other speaker is "Owner").
+ * A meeting's transcript is only kept in the chat: what the Owner told the guests ("I'll send you the contract") is no
+ * request, and the Agent hears nobody but the Owner there, so the speakers do not tell the two apart. The mark does.
  */
 export function transcriptHandOff(botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number, tasks: string[] = []) {
   const agent = botName.normalize('NFKC').trim().toLowerCase();
@@ -155,6 +156,7 @@ export function transcriptHandOff(botName: string, transcript: NonNullable<Voice
 }
 
 function handTranscriptToBot(call: CallToClose, botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number) {
+  if (call.kind !== 'call') return;
   const text = transcriptHandOff(botName, transcript, durationMs, call.tasks);
   if (text && !isBotResetting(call.botId)) enqueue(call.botId, { type: 'user', text });
 }
@@ -164,7 +166,7 @@ function finishCall(call: CallToClose, botName: string, transcript: NonNullable<
   const durationMs = call.durationMs ?? now() - call.startedAt;
   const base = `Meeting ended · ${fmtDuration(durationMs)}`;
   const fallback = `Captured ${transcript.length} turns and handed off ${tasks.length} tasks.`;
-  const record: VoiceCallRecord = { id, mode: 'meeting', phase: 'ended', durationMs, transcript, tasks, summary: fallback };
+  const record: VoiceCallRecord = { id, mode: 'meeting', kind: call.kind, phase: 'ended', durationMs, transcript, tasks, summary: fallback };
   const row = updateRow(botId, call.seq, callEvent(`${base}. ${fallback}`, record), call.generation);
   calls.delete(id);
   if (!row) return null;
@@ -194,12 +196,12 @@ export function finishMeeting(bot: { id: string; user_id: string; generation: nu
   const record = (JSON.parse(row.body) as EventBody).call!;
   if (record.transcript !== undefined) return row.seq;
   return finishCall({ id: callId, botId: bot.id, generation: bot.generation, seq: row.seq,
-    startedAt: row.startedAt, durationMs: record.durationMs, tasks: record.tasks ?? [] }, bot.name, transcript);
+    startedAt: row.startedAt, durationMs: record.durationMs, tasks: record.tasks ?? [], kind: record.kind }, bot.name, transcript);
 }
 
 function closeIdleMeeting(call: CallToClose, text: string) {
   updateRow(call.botId, call.seq, callEvent(text, {
-    id: call.id, mode: 'meeting', phase: 'ended', durationMs: now() - call.startedAt, tasks: call.tasks,
+    id: call.id, mode: 'meeting', kind: call.kind, phase: 'ended', durationMs: now() - call.startedAt, tasks: call.tasks,
   }), call.generation);
   calls.delete(call.id);
   emitBot(call.botId);
@@ -208,7 +210,7 @@ function closeIdleMeeting(call: CallToClose, text: string) {
 /** The realtime session credentials cannot be recovered after process restart. */
 export function closeInterruptedMeetings() {
   const rows = db.prepare(`SELECT bot_id AS botId, generation, seq, created_at AS startedAt,
-      json_extract(body, '$.call.id') AS id FROM rows WHERE kind = 'event'
+      json_extract(body, '$.call.id') AS id, json_extract(body, '$.call.kind') AS kind FROM rows WHERE kind = 'event'
       AND json_extract(body, '$.call.mode') = 'meeting' AND json_extract(body, '$.call.phase') = 'started'`).all() as
     CallToClose[];
   for (const row of rows) closeIdleMeeting({ ...row, tasks: [] }, 'Meeting ended after Bot HQ restarted');

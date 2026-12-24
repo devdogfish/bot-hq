@@ -185,6 +185,8 @@ export interface EventBody {
 export interface VoiceCallRecord {
   id: string;
   mode?: 'meeting';
+  /** Only the Owner and the Agent were on it, and the call service said so. Without it, others may have been there. */
+  kind?: 'call';
   phase: 'started' | 'ended';
   durationMs?: number;
   summary?: string;

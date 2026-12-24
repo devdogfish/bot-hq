@@ -88,6 +88,12 @@ Owner cookie header value (`bothq_session=<value>`) and pass
   transcripts persist. Register each Agent's new screen in the app.
 - Set `XAI_API_KEY` to enable xAI voice and X research.
 
+## Calls and meetings
+
+`POST /api/meeting/session` takes `{ "kind": "call" }` for a call of the Owner alone with the Agent. After such a call the
+Agent gets the transcript and finishes what the Owner asked for. Any other value, or none, counts as a meeting with
+others: its transcript is kept in the chat and starts no work, and only `send_task` during the meeting does.
+
 ## A fresh voice secret
 
 The `client_secret` from `POST /api/meeting/session` opens a connection to xAI for 5 minutes. When a call loses that

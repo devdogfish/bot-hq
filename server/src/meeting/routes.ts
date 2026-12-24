@@ -87,6 +87,8 @@ function meetingRequest(maxSize: number, perMinute: number) {
 }
 
 meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
+  // "call": the Owner alone with the Agent, whose transcript it follows up on. Anything else counts as a meeting.
+  const kind = (c.get('body') as { kind?: unknown } | null)?.kind === 'call' ? 'call' : undefined;
   const bot = c.get('bot');
   if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: 'Bot unavailable' }, 409);
   if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
@@ -106,7 +108,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   }
 
   return c.json({
-    call_id: beginCall(current),
+    call_id: beginCall(current, kind),
     provider: 'xai',
     client_secret: session.clientSecret,
     ws_url: session.websocketUrl,

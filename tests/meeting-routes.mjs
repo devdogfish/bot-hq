@@ -252,6 +252,53 @@ test('work from a call nobody polls for results still lands in the chat', { time
   await meetingPost('end', { call_id, transcript: [] });
 });
 
+const toGuest = [
+  { speaker: 'Stacy', text: 'I am here.', at: 1000 },
+  { speaker: 'Owner', text: 'I’ll send you the contract tomorrow.', at: 2000 },
+];
+const contractRuns = () => requests.filter(({ url, payload }) => url === 'https://hermes.meeting.test/v1/responses'
+  && JSON.stringify(payload).includes('contract tomorrow')).length;
+const recordOf = (call_id) => listRows('stacy').find(({ body }) => body.call?.id === call_id).body.call;
+
+test('a call with the Owner alone hands its transcript to the Agent', { timeout: 5000 }, async () => {
+  const { call_id } = await meetingPost('session', { kind: 'call' });
+  const before = contractRuns();
+  await meetingPost('end', { call_id, transcript: toGuest });
+  await waitFor(() => contractRuns() === before + 1 && !isBotBusy('stacy'));
+});
+
+test('what the Owner tells a guest starts no work: a meeting, no mark or an unknown one', { timeout: 10_000 }, async () => {
+  const before = contractRuns();
+  for (const body of [{ kind: 'meeting' }, {}, meeting, { kind: 'Call' }, { kind: ['call'] }]) {
+    time += 60_001;
+    const { call_id } = await meetingPost('session', body);
+    // A mark that only comes with the transcript changes nothing.
+    await meetingPost('end', { call_id, transcript: toGuest, kind: 'call' });
+    assert.ok(!isBotBusy('stacy'), JSON.stringify(body));
+    assert.equal(recordOf(call_id).transcript[1].text, toGuest[1].text, 'it is still there to read');
+  }
+  // What was asked for with send_task still is work.
+  const { call_id } = await meetingPost('session', { kind: 'meeting' });
+  const { taskSeq } = await meetingPost('tool', { call_id, name: 'send_task', arguments: { request: 'Book the room.' }, host: true });
+  await meetingPost('end', { call_id, transcript: toGuest });
+  await waitFor(() => !isBotBusy('stacy') && listRows('stacy').some(({ seq, body }) => seq > taskSeq && body.role === 'assistant'));
+  assert.equal(contractRuns(), before);
+});
+
+test('the mark outlives a restart and a timeout', { timeout: 5000 }, async () => {
+  for (const close of [closeInterruptedMeetings, async (call_id) => { time += 121 * 60_000; await meetingPost('updates', { call_id }, bearer('stacy'), 404); }]) {
+    const before = contractRuns();
+    const guests = await meetingPost('session', { kind: 'meeting' });
+    const alone = await meetingPost('session', { kind: 'call' });
+    await close(alone.call_id);
+    if (close !== closeInterruptedMeetings) await meetingPost('updates', { call_id: guests.call_id }, bearer('stacy'), 404);
+    await meetingPost('end', { call_id: guests.call_id, transcript: toGuest });
+    assert.ok(!isBotBusy('stacy'));
+    await meetingPost('end', { call_id: alone.call_id, transcript: toGuest });
+    await waitFor(() => contractRuns() === before + 1 && !isBotBusy('stacy'));
+  }
+});
+
 test('session rejects the long-lived API key even if returned by the mint endpoint', async (t) => {
   t.mock.method(http, 'fetch', () => Response.json({ value: 'test-xai-key', expires_at: Math.floor(Date.now() / 1000) + 300 }));
   const result = await meetingPost('session', meeting, bearer('stacy'), 502);
