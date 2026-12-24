@@ -9,7 +9,7 @@ import { beginCall, finishMeeting, ownCall, relayVoiceTool, voiceInstructions } 
 import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
 import { waitLanded } from './landed.js';
-import { DEFAULT_VOICE, startXaiSession, xaiProvider } from '../voice/xai.js';
+import { DEFAULT_VOICE, mintXaiSecret, startXaiSession, xaiProvider } from '../voice/xai.js';
 import { decideTurn } from './gate.js';
 
 interface MeetingBot {
@@ -132,6 +132,25 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
     tools: session.tools,
     sample_rate: session.sampleRate,
   }, 200, { 'Cache-Control': 'no-store' });
+});
+
+// A secret opens a voice connection for 5 minutes only. A call whose connection drops later asks here for a new one:
+// asking /session again would open a second call in the Bot's chat.
+meetingApi.post('/secret', ...meetingRequest(2 * 1024, 12), async (c) => {
+  const request = callRequest.safeParse(c.get('body'));
+  if (!request.success) return c.json({ error: 'Invalid secret request' }, 400);
+  const bot = c.get('bot');
+  const call = meetingCall(bot, request.data.call_id);
+  if (!call) return c.json({ error: 'Call not found' }, 404);
+  if (bot.archived_at != null) return c.json({ error: 'Bot unavailable' }, 409);
+  if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
+  const secret = await mintXaiSecret();
+  if (!secret) return c.json({ error: 'Could not get a voice secret' }, 502);
+  // The call can end, and /mcp/primary can be rebound, while the secret is being minted.
+  if (!authenticatedAs(bot.id, c.req.header('authorization'))) return c.json({ error: 'unauthenticated' }, 401);
+  if (!meetingCall(getBotRow(bot.id) as MeetingBot, call.id)) return c.json({ error: 'Call not found' }, 404);
+  call.lastActivityAt = Date.now();
+  return c.json({ client_secret: secret.clientSecret, expires_at: secret.expiresAt }, 200, { 'Cache-Control': 'no-store' });
 });
 
 // Speech-to-text spells names freely: "Stacy" often comes back as "Stacey".

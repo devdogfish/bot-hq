@@ -109,7 +109,7 @@ test('the Atlas Serve target restores the stripped meeting mount', async () => {
   const serve = runbook.match(/^sudo tailscale serve --bg --https=8787 --set-path=(\/api\/meeting) (http:\/\/\S+)$/m);
   assert.ok(serve, 'Expected a meeting mount on the Agent listener');
   const [, mount, target] = serve;
-  for (const route of ['session', 'gate', 'tool', 'end']) {
+  for (const route of ['session', 'secret', 'gate', 'tool', 'end']) {
     const stripped = `${mount}/${route}`.slice(mount.length);
     const upstream = `${new URL(target).pathname}${stripped}`;
     assert.equal((await post(upstream, {})).status, 401);
@@ -120,7 +120,7 @@ test('the Atlas Serve target restores the stripped meeting mount', async () => {
 
 test('meeting auth accepts the existing MCP bearer and binds the session to its bot', async () => {
   const before = requests.length;
-  for (const route of ['session', 'gate', 'tool', 'end']) {
+  for (const route of ['session', 'secret', 'gate', 'tool', 'end']) {
     assert.equal((await post(`/api/meeting/${route}`, meeting, undefined, cookie)).status, 401);
     await meetingPost(route, meeting, bearer('nonexistent'), 401);
     await meetingPost(route, meeting, mcpToken('stacy'), 401);
@@ -289,6 +289,32 @@ test('session rejects the long-lived API key even if returned by the mint endpoi
   t.mock.method(http, 'fetch', () => Response.json({ value: 'test-xai-key', expires_at: Math.floor(Date.now() / 1000) + 300 }));
   const result = await meetingPost('session', meeting, bearer('stacy'), 502);
   assert.doesNotMatch(JSON.stringify(result), /test-xai-key/);
+});
+
+test('a running call gets a fresh voice secret without a second chat entry', async (t) => {
+  const { call_id } = await meetingPost('session', meeting);
+  const rows = listRows('stacy').length;
+  time += 6 * 60_000; // the first secret is long expired
+  let mint = () => Response.json({ value: 'second-secret', expires_at: Math.floor(time / 1000) + 300 });
+  t.mock.method(http, 'fetch', () => mint());
+  const response = await post('/api/meeting/secret', { call_id }, bearer('stacy'));
+  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.deepEqual(await response.json(), { client_secret: 'second-secret', expires_at: Math.floor(time / 1000) + 300 });
+  assert.equal(listRows('stacy').length, rows);
+  await meetingPost('secret', { call_id }, bearer('alex'), 404);
+  await meetingPost('secret', { call_id: 'nonsense' }, bearer('stacy'), 400);
+
+  mint = () => new Response(null, { status: 500 });
+  await meetingPost('secret', { call_id }, bearer('stacy'), 502);
+
+  // The call ends while the secret is being minted.
+  const asked = Promise.withResolvers(), minted = Promise.withResolvers();
+  mint = () => { asked.resolve(); return minted.promise; };
+  const late = meetingPost('secret', { call_id }, bearer('stacy'), 404);
+  await asked.promise;
+  await meetingPost('end', { call_id, transcript: [] });
+  minted.resolve(Response.json({ value: 'too-late', expires_at: Math.floor(time / 1000) + 300 }));
+  await late;
 });
 
 test('ongoing meetings survive two hours and abandoned rows close in place', async () => {

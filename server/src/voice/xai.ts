@@ -40,10 +40,8 @@ async function listVoices(): Promise<VoiceOption[]> {
   return voiceCache.voices;
 }
 
-export async function startXaiSession(
-  s: SessionSettings,
-  mode: 'voice' | 'meeting' = 'voice',
-) {
+/** A secret that opens one realtime connection to xAI in the next 5 minutes. A connection that is open outlives it. */
+export async function mintXaiSecret() {
   const r = await fetch(`${XAI}/realtime/client_secrets`, {
     method: 'POST',
     redirect: 'error',
@@ -59,7 +57,15 @@ export async function startXaiSession(
   const now = Math.floor(Date.now() / 1000);
   if (typeof secret?.value !== 'string' || !secret.value || secret.value === env.xaiKey ||
       !Number.isInteger(secret.expires_at) || secret.expires_at <= now || secret.expires_at > now + 360) return null;
+  return { clientSecret: secret.value, expiresAt: secret.expires_at };
+}
 
+export async function startXaiSession(
+  s: SessionSettings,
+  mode: 'voice' | 'meeting' = 'voice',
+) {
+  const secret = await mintXaiSecret();
+  if (!secret) return null;
   const tools = mode === 'meeting' ? MEETING_TOOLS : VOICE_TOOLS;
 
   const instructions = s.instructions();
@@ -78,8 +84,7 @@ export async function startXaiSession(
   };
 
   return {
-    clientSecret: secret.value,
-    expiresAt: secret.expires_at,
+    ...secret,
     model: VOICE_MODEL,
     websocketUrl: `wss://api.x.ai/v1/realtime?model=${encodeURIComponent(VOICE_MODEL)}`,
     sampleRate: SAMPLE_RATE,
