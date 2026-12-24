@@ -39,11 +39,18 @@ const PROBLEM: Partial<Record<EndedBy, string>> = {
 /** Not in the page's own bundle. A chat with a call button loads it ahead, so that a first call does not wait for the download. */
 export const loadLivekit = () => import('livekit-client');
 
+/** Whether the browser opens the microphone without asking. Safari never says so, and asks on every visit. */
+const micAllowed = () => navigator.permissions.query({ name: 'microphone' }).then(({ state }) => state === 'granted', () => false);
+
 class Call {
   over = false;
   private access?: CallAccess;
   private room?: Room;
   private mic?: LocalAudioTrack;
+  /** Plays the Agent. Safari lets only an element play that was started by a press, so it is made and started with the call. */
+  private readonly speaker = document.createElement('audio');
+  /** The browser refused to play the Agent's voice, and the speaker shows as off for that. */
+  private blocked = false;
   private said?: EndedBy;
   private timer?: ReturnType<typeof setTimeout>;
   private readonly pressedAt = Date.now();
@@ -52,12 +59,16 @@ class Call {
   constructor(readonly botId: string) {}
 
   async start() {
+    void this.speaker.play().catch(() => {}); // still within the press; there is nothing to hear yet
+    document.body.append(this.speaker);
     window.addEventListener('pagehide', this.leavePage);
     useCall.setState({ ...IDLE, status: 'connecting', botId: this.botId });
     const library = loadLivekit();
+    const asked = library.then((lk) => lk.createLocalAudioTrack(MIC));
     const [mic, room] = await Promise.allSettled([
-      library.then((lk) => lk.createLocalAudioTrack(MIC)),
-      this.join(library),
+      asked,
+      // While the browser still asks, nobody is called: the Agent would talk to an Owner who can't answer.
+      micAllowed().then(async (allowed) => { if (!allowed) await asked; return this.join(library); }),
     ]);
     if (mic.status === 'fulfilled') this.mic = mic.value;
     if (this.over) return this.release();
@@ -68,6 +79,7 @@ class Call {
   }
 
   private async join(library: ReturnType<typeof loadLivekit>) {
+    if (this.over) return;
     this.access = await post<CallAccess>('/api/calls', { botId: this.botId });
     this.mark('answered');
     if (this.over) return this.tellEnd('owner'); // hung up before Quantself had answered
@@ -88,12 +100,16 @@ class Call {
       .on(RoomEvent.ParticipantDisconnected, (p) => { if (byAgent(p)) this.expect('agent_gone', LEFT_MS); })
       .on(RoomEvent.TrackSubscribed, (track, _publication, p) => {
         if (!byAgent(p) || track.kind !== Track.Kind.Audio) return;
-        document.body.append(track.attach());
-        p.setVolume(useCall.getState().speakerOff ? 0 : 1);
+        track.attach(this.speaker);
+        this.speaker.muted = useCall.getState().speakerOff;
       })
-      .on(RoomEvent.TrackUnsubscribed, (track) => { for (const el of track.detach()) el.remove(); })
+      .on(RoomEvent.TrackUnsubscribed, (track) => { track.detach(); })
       // The browser wants a click before it plays sound: show the speaker as off, so the next press on it is that click.
-      .on(RoomEvent.AudioPlaybackStatusChanged, (canPlay) => { if (!canPlay) useCall.setState({ speakerOff: true }); })
+      .on(RoomEvent.AudioPlaybackStatusChanged, (canPlay) => {
+        if (canPlay !== this.blocked) return;
+        this.blocked = !canPlay;
+        useCall.setState({ speakerOff: !canPlay });
+      })
       .on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
         if (!byAgent(p)) return;
         this.hearFirstWord();
@@ -123,7 +139,7 @@ class Call {
 
   setSpeakerOff(off: boolean) {
     if (!off) void this.room?.startAudio().catch(() => {});
-    this.agent?.setVolume(off ? 0 : 1);
+    this.speaker.muted = off; // not volume 0: iOS ignores the volume a page sets
   }
 
   /** How loud the Agent is right now, 0 to 1. */
@@ -152,6 +168,7 @@ class Call {
     clearTimeout(this.timer);
     window.removeEventListener('pagehide', this.leavePage);
     this.mic?.stop();
+    this.speaker.remove();
     void this.room?.disconnect();
   }
 

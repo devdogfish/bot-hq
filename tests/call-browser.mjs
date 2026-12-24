@@ -165,7 +165,7 @@ test('a call is heard on both sides, mutes, and hanging up ends it for both', { 
   await card().getByRole('button', { name: 'Unmute' }).click();
   await until('and heard again', async () => !await ownerMuted());
   await card().getByRole('button', { name: 'Turn speaker off' }).click();
-  await until('the speaker is off', () => page.evaluate(() => [...document.querySelectorAll('audio')].every((el) => el.volume === 0)));
+  await until('the speaker is off', () => page.evaluate(() => [...document.querySelectorAll('audio')].every((el) => el.muted)));
 
   await card().getByRole('button', { name: 'End call' }).click();
   await card().waitFor({ state: 'hidden' });
@@ -175,6 +175,62 @@ test('a call is heard on both sides, mutes, and hanging up ends it for both', { 
   assert.equal(report.length, 1);
   assert.equal(report[0].endedBy, 'owner');
   assert.deepEqual(Object.keys(report[0].steps).sort(), ['agentIn', 'answered', 'connected', 'ended', 'firstWord']);
+});
+
+/** Safari on an iPhone: it asks for the microphone on every visit, and plays nothing until it may. */
+async function askingBrowser() {
+  page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  await page.addInitScript(() => {
+    navigator.permissions.query = async () => ({ state: 'prompt' });
+    const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices), play = HTMLMediaElement.prototype.play;
+    const answer = new Promise((resolve) => { window.answer = resolve; });
+    navigator.mediaDevices.getUserMedia = async (wanted) => { if (await answer) return open(wanted); throw new DOMException('no', 'NotAllowedError'); };
+    HTMLMediaElement.prototype.play = function () { return window.silent ? Promise.reject(new DOMException('no', 'NotAllowedError')) : play.call(this); };
+  });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Call Trevor', exact: true }).click();
+  await card().getByText(/Connecting/).waitFor();
+  await delay(500);
+}
+const plays = () => page.evaluate(() => [...document.querySelectorAll('audio')].some((el) => !el.paused && el.srcObject?.active && !el.muted && el.currentTime > 0));
+
+test('nobody is called before the microphone is allowed; refused, the call says so and nobody was disturbed', { timeout: 40_000 }, async () => {
+  const before = calls.length;
+  await askingBrowser();
+  assert.equal(calls.length, before);
+  await page.evaluate(() => window.answer(false));
+  await card().getByText(/Microphone access was blocked/).waitFor();
+  assert.equal(calls.length, before);
+  await page.close();
+
+  // Hung up while the browser asks: a yes after that calls nobody either
+  await askingBrowser();
+  await card().getByRole('button', { name: 'End call' }).click();
+  await page.evaluate(() => window.answer(true));
+  await delay(500);
+  assert.equal(calls.length, before);
+  await page.close();
+
+  await askingBrowser();
+  await page.evaluate(() => window.answer(true));
+  await until('the Agent is called', () => calls.length === before + 1);
+  await agentJoins(calls.at(-1));
+  await until('its voice plays without another press', plays);
+  await card().getByRole('button', { name: 'Turn speaker off' }).waitFor();
+});
+
+test('a browser that plays no sound shows the speaker as off, and one press on it brings the voice', { timeout: 40_000 }, async () => {
+  const before = calls.length;
+  await askingBrowser();
+  await page.evaluate(() => { window.silent = true; window.answer(true); });
+  await until('the Agent is called', () => calls.length > before);
+  await agentJoins(calls.at(-1));
+  await card().getByRole('button', { name: 'Turn speaker on' }).waitFor();
+  await page.evaluate(() => { window.silent = false; });
+  await card().getByRole('button', { name: 'Turn speaker on' }).click();
+  await until('it plays', plays);
+  await card().getByRole('button', { name: 'Turn speaker off' }).waitFor();
 });
 
 test('a goodbye ends it on this side too, without an error', { timeout: 40_000 }, async () => {
