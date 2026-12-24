@@ -47,3 +47,14 @@ test('any other word hands the transcript over', () => {
   }
   assert.ok(transcriptHandOff('Trevor', said('Thanks, bye.'), 5_000, ['Send the invoice.']), 'work was given on the call');
 });
+
+test('a misspelled name after a goodbye is still the name, and nothing else is', () => {
+  const handedOver = (name, text) => transcriptHandOff(name, [{ role: 'user', speaker: 'Owner', text }], 5_000) !== null;
+  for (const [name, text] of [['Stacy Ross', 'Yes, that was all. Goodbye, Stacey.'], ['Stacy Ross', 'Hi Staci. Thanks, bye Stacie!'], ['Trevor', 'Thank you, Trever. Bye.']]) {
+    assert.equal(handedOver(name, text), false, text);
+  }
+  for (const [name, text] of [['Stacy Ross', 'Thanks. Start.'], ['Stacy Ross', 'Bye, stay.'], ['Stacy Ross', 'Thanks. Stacey, call Dana. Bye.'], ['Stacy Ross', 'Stacey?'],
+    ['Stacy Ross', 'Thanks, story.'], ['Trevor', 'Thanks, travel.'], ['Tony Marlow', 'Bye, ten.']]) {
+    assert.equal(handedOver(name, text), true, text);
+  }
+});

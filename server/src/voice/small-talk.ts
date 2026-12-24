@@ -15,15 +15,27 @@ const PHRASES = [
 
 const wordsOf = (text: string) => text.normalize('NFKC').toLowerCase().replaceAll('’', "'").match(/[\p{L}\p{N}]+(?:'\p{L}+)*/gu) ?? [];
 
-/** Whether these words are nothing but greetings, thanks and goodbyes, the Agent's name aside. One other word, and it is not. */
+/** What is left of a name however speech recognition spells its vowels: Stacy, Stacey and Staci are "stc". */
+const consonants = (word: string) => word.normalize('NFD').replaceAll(/[^a-zß]|[aeiouy]/g, '').replaceAll(/(.)\1+/g, '$1');
+
+/** Whether these words are nothing but greetings, thanks and goodbyes, the Agent's name aside. One other word, and it is not.
+ * Right after such a phrase the name may be misspelled; anywhere else a word that only resembles it counts as another word. */
 export function isSmallTalk(text: string, agentName: string): boolean {
   const names = new Set(wordsOf(agentName));
+  const first = wordsOf(agentName)[0] ?? '', sound = consonants(first);
+  // With fewer than three consonants too many words sound alike: Tony, ten, tiny
+  const isName = (word = '') => sound.length >= 3 && word[0] === first[0] && consonants(word) === sound;
   const words = wordsOf(text).filter((word) => !names.has(word));
   // Every place in the words that phrases can reach from the start
   const reached = new Set([0]);
   for (let at = 0; at < words.length; at++) {
     if (!reached.has(at)) continue;
-    for (const phrase of PHRASES) if (phrase.every((word, i) => words[at + i] === word)) reached.add(at + phrase.length);
+    for (const phrase of PHRASES) {
+      if (!phrase.every((word, i) => words[at + i] === word)) continue;
+      const next = at + phrase.length;
+      reached.add(next);
+      if (isName(words[next])) reached.add(next + 1);
+    }
   }
   return reached.has(words.length);
 }
