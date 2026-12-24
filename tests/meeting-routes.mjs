@@ -70,7 +70,8 @@ db.exec(`
 const app = new Hono().route('/mcp', mcpApi).route('/api/meeting', meetingApi).route('/api', api);
 const bearer = (botId) => `Bearer ${mcpToken(botId)}`;
 const cookie = 'bothq_session=browser';
-const meeting = { url: 'https://meet.example.test/standup?token=invite', platform: 'jitsi' };
+// What the call service still sends along; Bot HQ needs none of it.
+const meeting = { url: 'https://livekit.invalid/qs-stacy-room', platform: 'jitsi' };
 const say = (speaker, text, at = 2000) => ({ speaker, text, at });
 const gate = (call_id, transcript, last_agent_turn_at = null) => ({ call_id, transcript, last_agent_turn_at });
 
@@ -109,7 +110,7 @@ test('the Atlas Serve target restores the stripped meeting mount', async () => {
   const serve = runbook.match(/^sudo tailscale serve --bg --https=8787 --set-path=(\/api\/meeting) (http:\/\/\S+)$/m);
   assert.ok(serve, 'Expected a meeting mount on the Agent listener');
   const [, mount, target] = serve;
-  for (const route of ['session', 'secret', 'gate', 'tool', 'end']) {
+  for (const route of ['secret', 'gate', 'tool', 'updates', 'end']) {
     const stripped = `${mount}/${route}`.slice(mount.length);
     const upstream = `${new URL(target).pathname}${stripped}`;
     assert.equal((await post(upstream, {})).status, 401);
@@ -125,7 +126,6 @@ test('meeting auth accepts the existing MCP bearer and binds the session to its 
     await meetingPost(route, meeting, bearer('nonexistent'), 401);
     await meetingPost(route, meeting, mcpToken('stacy'), 401);
   }
-  await meetingPost('session', { ...meeting, url: 'file:///standup' }, bearer('stacy'), 400);
   assert.equal(requests.length, before);
 
   const mcp = await post('/mcp/stacy', { jsonrpc: '2.0', id: 1, method: 'ping' }, bearer('stacy'));
@@ -143,7 +143,7 @@ test('meeting auth accepts the existing MCP bearer and binds the session to its 
   assert.equal(new URL(session.ws_url).searchParams.get('model'), session.model);
   assert.match(session.instructions, /Stacy.*meeting/);
   assert.match(session.instructions, /only when the turn gate.*floor/);
-  assert.doesNotMatch(JSON.stringify(session), /Private Stacy|Jo Tester|test-xai-key|invite/);
+  assert.doesNotMatch(JSON.stringify(session), /Private Stacy|Jo Tester|test-xai-key|qs-stacy-room/);
   assert.deepEqual(session.tools.map((tool) => tool.name), ['send_task', 'mute_yourself', 'leave_meeting']);
   assert.match(session.instructions, /Never mention agents, handoffs/);
   assert.match(session.instructions, /Be open and candid/);
@@ -151,7 +151,7 @@ test('meeting auth accepts the existing MCP bearer and binds the session to its 
   assert.ok(!listRows('alex').some((row) => row.body.call?.id === session.call_id));
   await meetingPost('end', { call_id: session.call_id, transcript: [] });
 
-  const alex = await meetingPost('session', { ...meeting, platform: 'google_meet' }, bearer('alex'));
+  const alex = await meetingPost('session', {}, bearer('alex'));
   assert.equal(alex.voice, 'luna');
   assert.match(alex.instructions, /Alex/);
   await meetingPost('end', { call_id: alex.call_id, transcript: [] }, bearer('alex'));
@@ -352,7 +352,7 @@ test('a delayed summary stays on the original conversation generation', { timeou
 });
 
 test('end stores attributed transcript and updates the chat with a summary', { timeout: 5000 }, async () => {
-  const { call_id } = await meetingPost('session', { ...meeting, platform: 'zoom' });
+  const { call_id } = await meetingPost('session', meeting);
   const transcript = [say('Priya', 'We shipped the rollout.', 1234), say('Stacy', 'I will check the logs.', 2000)];
   const ended = await meetingPost('end', { call_id, transcript });
   const row = () => listRows('stacy').find(({ seq }) => seq === ended.seq);

@@ -391,7 +391,7 @@ Keep unresolved rows across restarts and upgrades.
 | --- | --- |
 | Owner's tailnet device opens 443 and signs in | HTTPS, then a stream and live noVNC watch/control |
 | Each Agent calls its own `/mcp/<botId>` on TCP 8787 | Authenticated JSON-RPC `ping` succeeds. Missing or wrong bearer returns 401 |
-| Agent sends an empty JSON object to `POST /api/meeting/session` on 8787 | Valid per-bot bearer returns 400 with `Invalid meeting URL or platform`. Missing or wrong bearer returns 401 |
+| Agent sends an empty JSON object to `POST /api/meeting/end` on 8787 | Valid per-bot bearer returns 400 with `Invalid end request`. Missing or wrong bearer returns 401 |
 | Agent requests `/api/health` and `/mcp/../api/health` on 8787 | No app response. Use `curl --path-as-is` for the traversal probe |
 | Agent requests `/api/meeting/../health` on 8787 | No app response. Use `curl --path-as-is` |
 | Agent requests `/mcp/../api/agent-health/tyler` on 8787 | Agent health status is inaccessible. Use `curl --path-as-is` |

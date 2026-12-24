@@ -25,16 +25,12 @@ interface MeetingBot {
   voice_speed?: number;
 }
 
-const sessionRequest = z.object({
-  url: z.url({ protocol: /^https?$/ }).max(8192),
-  platform: z.enum(['jitsi', 'google_meet', 'meet', 'zoom']),
-});
 const callRequest = z.object({ call_id: z.string().regex(/^call_[\w-]{12}$/) });
 const turn = z.object({
   speaker: z.string().trim().min(1).max(256),
   text: z.string().max(16_000),
   at: z.number().nonnegative(),
-  /** True only when the meeting platform reports the speaker as the signed-in host (Jitsi moderator). */
+  /** True only when the meeting platform reports the speaker as the signed-in host. */
   host: z.boolean().optional(),
 });
 const gateRequest = callRequest.extend({
@@ -101,8 +97,6 @@ function meetingRequest(maxSize: number, perMinute: number) {
 }
 
 meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
-  const request = sessionRequest.safeParse(c.get('body'));
-  if (!request.success) return c.json({ error: 'Invalid meeting URL or platform' }, 400);
   const bot = c.get('bot');
   if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: 'Bot unavailable' }, 409);
   if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);

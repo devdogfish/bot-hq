@@ -88,24 +88,6 @@ Owner cookie header value (`bothq_session=<value>`) and pass
   transcripts persist. Register each Agent's new screen in the app.
 - Set `XAI_API_KEY` to enable xAI voice and X research.
 
-## Invite Agents from Jitsi
-
-Jitsi's own **Invite people** dialog can search and invite the Owner's Agents. Bot HQ serves the directory at `GET /api/jitsi/people` and the invite service at `POST /api/jitsi/invite`. An invite posts `Join this meeting: <room URL>` into each chosen Agent's chat as the Owner, and the Agent joins with its meetings skill. Search lists only the Owner's active Agents. It leaves out rooms, or paused or archived Bots.
-
-1. Set `HQ_JITSI_ORIGINS` to the exact Jitsi origins the Owner uses, comma-separated, and restart Bot HQ. Invites accept only room links on these origins, and CORS allows only them.
-2. Add to the Jitsi Meet `config.js`, using the Owner UI origin on port 443:
-
-   ```js
-   peopleSearchUrl: 'https://bots.girke.dev/api/jitsi/people',
-   inviteServiceUrl: 'https://bots.girke.dev/api/jitsi/invite',
-   peopleSearchQueryTypes: ['user'],
-   peopleSearchTokenLocation: 'botHqInviteToken',
-   ```
-
-3. Signed in to Bot HQ, open `/api/jitsi/token`. On each Jitsi origin, run this once in the browser console: `localStorage.setItem('botHqInviteToken', '<token>')`.
-
-Jitsi shows the search field only when that token exists, so guests never see it. Only browsers on the tailnet can reach Bot HQ. The token only lists and invites the Owner's Agents. Rotating `SESSION_SECRET` revokes it. Jitsi treats a failed request as a failure for the whole batch, so Bot HQ sends nothing if any chosen Agent is unavailable.
-
 ## A fresh voice secret
 
 The `client_secret` from `POST /api/meeting/session` opens a connection to xAI for 5 minutes. When a call loses that
