@@ -299,6 +299,10 @@ configuration workflow. Use the HTTPS MCP endpoint on port 8787.
 
 A routine prompt that contains `{{messages-digest}}` gets the Owner's daily Messages digest from Quantself (Quantself ADR 0084, #1256) in its place, fenced as untrusted data. Set `HQ_MESSAGES_DIGEST_URL` to the Quantself origin and `HQ_MESSAGES_DIGEST_KEY` to a Quantself key with only `messages:digest` access. Without a digest, or when Quantself fails, the routine runs with a one-line note and the service logs a warning. Trevor's end-of-day summary uses it; the Mail Clerk writes the digest after 5:45 p.m. Halifax, so that routine runs at 6:00 p.m.
 
+## Voice calls
+
+The call button asks Quantself for a LiveKit room (Quantself ADR 0173). Set `HQ_CALLS_URL` to the Quantself origin and `HQ_CALLS_KEY` to a Quantself key that may only start and end calls with Agents. The Owner's browser talks to the LiveKit server itself; Bot HQ's server never does. Without the two settings the button answers "Calls are not set up."
+
 ## Monitor Agent gateways
 
 Set `HQ_AGENT_HEALTH_TARGETS` in `runtime.env` to comma-separated

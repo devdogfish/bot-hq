@@ -106,6 +106,13 @@ Jitsi's own **Invite people** dialog can search and invite the Owner's Agents. B
 
 Jitsi shows the search field only when that token exists, so guests never see it. Only browsers on the tailnet can reach Bot HQ. The token only lists and invites the Owner's Agents. Rotating `SESSION_SECRET` revokes it. Jitsi treats a failed request as a failure for the whole batch, so Bot HQ sends nothing if any chosen Agent is unavailable.
 
+## A fresh voice secret
+
+The `client_secret` from `POST /api/meeting/session` opens a connection to xAI for 5 minutes. When a call loses that
+connection later, send `POST /api/meeting/secret` with `{ "call_id": "call_…" }` and the same bearer, right before
+reconnecting. It answers `{ "client_secret", "expires_at" }` (Unix seconds) and changes nothing in the chat. 404 means the
+call is over.
+
 ## Meeting transcripts
 
 Send `POST /api/meeting/end` to the same origin as the Agent's Bot HQ MCP URL
