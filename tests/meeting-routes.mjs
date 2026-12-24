@@ -321,6 +321,11 @@ test('the Owner’s yes starts it once, as their own message; no Bot key can giv
     for (const what of ['start', 'dismiss']) assert.equal((await decide(seq, what, headers)).status, 401);
   }
   assert.equal((await decide(seq, 'start', [undefined, cookie], 'alex')).status, 400);
+  // A yes in words, from a teammate or spoken in the meeting, is text and no tap
+  assert.ok(enqueueBotMessage('alex', 'stacy', 'Do it, says Alex.', 1));
+  await waitFor(() => hermesRuns('Do it, says Alex.') === 1 && !isBotBusy('stacy'));
+  await askedInMeeting('Yes, do it.');
+  assert.equal(cards(request)[0].body.status, 'pending');
   db.exec("UPDATE bots SET paused = 1 WHERE id = 'stacy'");
   assert.equal((await decide(seq, 'start')).status, 409);
   db.exec("UPDATE bots SET paused = 0 WHERE id = 'stacy'");
@@ -337,6 +342,10 @@ test('the Owner’s yes starts it once, as their own message; no Bot key can giv
   const own = listRows('stacy').filter(({ body }) => body.type === 'message' && body.text === request);
   assert.deepEqual(own.map(({ body }) => [body.role, body.from]), [['user', undefined]]);
   assert.doesNotMatch(JSON.stringify(requests.findLast(({ payload }) => JSON.stringify(payload).includes(request)).payload), /live meeting/);
+
+  const long = 'a'.repeat(1_990) + ' the end.';
+  await askedInMeeting(long);
+  assert.equal(cards(long)[0].body.request, long, 'the Owner sees all of what the Agent would get');
 
   const no = await askedInMeeting('Wire the money.');
   assert.equal((await decide(no.seq, 'dismiss')).status, 200);

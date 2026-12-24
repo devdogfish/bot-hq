@@ -136,6 +136,10 @@ async function agentJoins(call, attributes) {
 }
 const gone = (agent) => until('the Agent’s side is out of the room', () => agent.evaluate(() => window.gone)).then(() => agent.evaluate(() => window.gone));
 
+test('health says that work from a meeting is held, for Quantself’s install guard', async () => {
+  assert.equal((await fetch(`${origin}/api/health`).then((r) => r.json())).holdsMeetingWork, true);
+});
+
 test('the LiveKit library is loaded before the call button is pressed', { timeout: 20_000 }, async () => {
   page = await context.newPage();
   const library = page.waitForResponse((response) => /\/livekit-client[^/]*\.js$/.test(response.url()), { timeout: 8000 });

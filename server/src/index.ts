@@ -36,7 +36,9 @@ expireStaleApprovals();
 closeInterruptedMeetings();
 
 const app = new Hono();
-app.get('/api/health', (c) => c.json({ ok: true, engine: 'hermes' }));
+// holdsMeetingWork: work asked for in a meeting waits for the Owner's yes (voice/index.ts, handOff). Quantself lets an Agent send
+// without approval only while it reads this here (Quantself #2204).
+app.get('/api/health', (c) => c.json({ ok: true, engine: 'hermes', holdsMeetingWork: true }));
 app.route('/api/agent-health', agentHealthRoutes(env.agentHealthTargets));
 // The app's tools for the agent engines (MCP).
 app.route('/mcp', mcpApi);
