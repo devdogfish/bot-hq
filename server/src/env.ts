@@ -23,7 +23,6 @@ function defaultDbPath(dir: string): string {
 const hermesHome = process.env.HERMES_HOME_PRIMARY ?? process.env.HERMES_HOME ?? path.join(os.homedir(), '.hermes');
 
 const dataDir = process.env.HQ_DATA_DIR ?? fileURLToPath(new URL('../../data', import.meta.url));
-const meetingOwnerNames = (process.env.HQ_MEETING_OWNER_NAMES ?? '').split(',').map((name) => name.trim()).filter(Boolean);
 
 export const env = {
   host: process.env.HQ_HOST ?? '127.0.0.1',
@@ -35,7 +34,6 @@ export const env = {
   appUrl: process.env.APP_URL ?? 'http://localhost:5173',
   xaiKey: process.env.XAI_API_KEY ?? '',
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',
-  meetingOwnerNames: meetingOwnerNames.length ? meetingOwnerNames : ['Owner'],
   sessionSecret: req('SESSION_SECRET'),
   devLogin: process.env.DEV_LOGIN === '1',
   dbPath: process.env.DB_PATH ?? defaultDbPath(dataDir),

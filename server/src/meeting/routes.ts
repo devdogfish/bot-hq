@@ -2,7 +2,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { createMiddleware } from 'hono/factory';
 import { z } from 'zod';
-import { env } from '../env.js';
 import { botFromMcpBearer, mcpCaller } from '../lib/mcp-auth.js';
 import { getBotRow } from '../store.js';
 import { beginCall, finishMeeting, handOff, ownCall, voiceInstructions } from '../voice/index.js';
@@ -10,7 +9,6 @@ import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
 import { waitLanded } from './landed.js';
 import { DEFAULT_VOICE, mintXaiSecret, startXaiSession, xaiProvider } from '../voice/xai.js';
-import { decideTurn } from './gate.js';
 
 interface MeetingBot {
   id: string;
@@ -30,19 +28,11 @@ const turn = z.object({
   speaker: z.string().trim().min(1).max(256),
   text: z.string().max(16_000),
   at: z.number().nonnegative(),
-  /** True only when the meeting platform reports the speaker as the signed-in host. */
-  host: z.boolean().optional(),
-});
-const gateRequest = callRequest.extend({
-  transcript: z.array(turn).max(24),
-  last_agent_turn_at: z.number().nonnegative().nullable(),
-  /** People in the call besides this Agent, when the platform reports it. */
-  others: z.number().int().nonnegative().max(1000).optional(),
 });
 const toolRequest = callRequest.extend({
   name: z.string().min(1).max(64),
   arguments: z.record(z.string(), z.unknown()),
-  /** One-to-one calls: the bridge reports whether the person on the call is the verified host. */
+  /** The caller vouches that the Owner asked for it. */
   host: z.boolean().optional(),
 });
 const GUEST_HANDOFF_REFUSED = 'Not handed off: only the meeting host can give you work. Tell the speaker kindly that the host can ask you for it. Do not retry.';
@@ -147,60 +137,6 @@ meetingApi.post('/secret', ...meetingRequest(2 * 1024, 12), async (c) => {
   return c.json({ client_secret: secret.clientSecret, expires_at: secret.expiresAt }, 200, { 'Cache-Control': 'no-store' });
 });
 
-// Speech-to-text spells names freely: "Stacy" often comes back as "Stacey".
-const NAME_ENDINGS: readonly (readonly [string, readonly string[]])[] = [
-  ['ey', ['y', 'ie', 'i', 'ee']], ['ie', ['y', 'ey', 'i']], ['ee', ['y', 'ey', 'ie']], ['y', ['ey', 'ie', 'i', 'ee']], ['i', ['y', 'ey', 'ie']],
-];
-
-function spellingVariants(word: string): string[] {
-  const lower = word.toLowerCase();
-  const ending = NAME_ENDINGS.find(([end]) => lower.length > end.length + 2 && lower.endsWith(end));
-  return ending ? ending[1].map((alt) => word.slice(0, -ending[0].length) + alt) : [];
-}
-
-export function meetingAliases(name: string): string[] {
-  const full = name.normalize('NFKC').trim();
-  const [first = '', ...rest] = full.split(/\s+/u);
-  const aliases = new Set<string>();
-  if (first && rest.length) aliases.add(first);
-  for (const variant of spellingVariants(first)) {
-    aliases.add(variant);
-    if (rest.length) aliases.add([variant, ...rest].join(' '));
-  }
-  aliases.delete(full);
-  return [...aliases];
-}
-
-meetingApi.post('/gate', ...meetingRequest(512 * 1024, 120), (c) => {
-  const request = gateRequest.safeParse(c.get('body'));
-  if (!request.success) return c.json({ error: 'Invalid gate request' }, 400);
-  const { call_id, transcript, last_agent_turn_at, others } = request.data;
-  const bot = c.get('bot');
-  const call = meetingCall(bot, call_id);
-  if (!call) return c.json({ error: 'Call not found' }, 404);
-
-  // Work can be handed off only while the host holds the floor. Fail closed for guests and unknown roles.
-  call.hostHasFloor = transcript.at(-1)?.host === true;
-  if (bot.archived_at != null || bot.paused) return c.json({ decision: 'silent' });
-  call.lastActivityAt = Date.now();
-  const decision = decideTurn({
-    agentName: bot.name,
-    // People address "Stacy Ross" as "Stacy" in meetings.
-    aliases: meetingAliases(bot.name),
-    transcript,
-    lastAgentTurnAt: last_agent_turn_at,
-    mutedByRequest: call.mutedByRequest,
-    ownerNames: env.meetingOwnerNames,
-    oneToOne: others === 1,
-  });
-  if (typeof decision === 'object') {
-    if (decision.action !== 'leave') call.mutedByRequest = decision.action === 'mute';
-    return c.json({ decision: 'silent', action: decision.action });
-  }
-  // A classifier reading participant dialogue cannot grant the floor for an ambiguous turn.
-  return c.json({ decision: decision === 'ask_llm' ? 'silent' : decision });
-});
-
 meetingApi.post('/tool', ...meetingRequest(16 * 1024, 12), (c) => {
   const request = toolRequest.safeParse(c.get('body'));
   if (!request.success) return c.json({ error: 'Invalid tool request' }, 400);
@@ -212,9 +148,8 @@ meetingApi.post('/tool', ...meetingRequest(16 * 1024, 12), (c) => {
   if (!MEETING_TOOLS.some((tool) => tool.name === name)) return c.json({ error: 'Tool unavailable in meetings' }, 403);
   if (MEETING_BRIDGE_TOOLS.has(name)) return c.json({ error: 'The meeting bridge handles this tool' }, 400);
   call.lastActivityAt = Date.now();
-  // The bridge is the source of the host role either way: it marks gated turns, and in a one-to-one
-  // call (where xAI replies without a gate round trip) it marks the tool call itself.
-  if (!call.hostHasFloor && host !== true) return c.json({ output: GUEST_HANDOFF_REFUSED });
+  // Nobody but the Owner gives the Agent work. The caller has to say so, or it is refused.
+  if (host !== true) return c.json({ output: GUEST_HANDOFF_REFUSED });
   return c.json(handOff(bot, args, call));
 });
 

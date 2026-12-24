@@ -243,8 +243,6 @@ sudoedit /etc/bot-hq/runtime.env
 ```
 
 Fill in the actual URLs, Owner email and a fresh random session secret.
-Set `HQ_MEETING_OWNER_NAMES` to the Owner's comma-separated meeting display
-names for bare moderator cues. Matching is case-insensitive and defaults to `Owner`.
 Preserve `runtime.env` on upgrades and restores. The secret signs Agent
 MCP credentials. Keep the Database, Library and environment file on the VM's
 backed-up disk. Use the platform's existing credential workflow if enabling

@@ -9,7 +9,6 @@ Object.assign(process.env, {
   DB_PATH: ':memory:',
   SESSION_SECRET: 'meeting-test',
   XAI_API_KEY: 'test-xai-key',
-  HQ_MEETING_OWNER_NAMES: 'Jo Tester, , JO T. ',
   HQ_LOCAL_ENGINES: '1',
   HERMES_HOME_PRIMARY: '/nonexistent/meeting-test-home',
   HERMES_URL: 'https://hermes.meeting.test',
@@ -73,7 +72,6 @@ const cookie = 'bothq_session=browser';
 // What the call service still sends along; Bot HQ needs none of it.
 const meeting = { url: 'https://livekit.invalid/qs-stacy-room', platform: 'jitsi' };
 const say = (speaker, text, at = 2000) => ({ speaker, text, at });
-const gate = (call_id, transcript, last_agent_turn_at = null) => ({ call_id, transcript, last_agent_turn_at });
 
 let time = Date.now();
 beforeEach((t) => {
@@ -110,7 +108,7 @@ test('the Atlas Serve target restores the stripped meeting mount', async () => {
   const serve = runbook.match(/^sudo tailscale serve --bg --https=8787 --set-path=(\/api\/meeting) (http:\/\/\S+)$/m);
   assert.ok(serve, 'Expected a meeting mount on the Agent listener');
   const [, mount, target] = serve;
-  for (const route of ['secret', 'gate', 'tool', 'updates', 'end']) {
+  for (const route of ['secret', 'tool', 'updates', 'end']) {
     const stripped = `${mount}/${route}`.slice(mount.length);
     const upstream = `${new URL(target).pathname}${stripped}`;
     assert.equal((await post(upstream, {})).status, 401);
@@ -121,7 +119,7 @@ test('the Atlas Serve target restores the stripped meeting mount', async () => {
 
 test('meeting auth accepts the existing MCP bearer and binds the session to its bot', async () => {
   const before = requests.length;
-  for (const route of ['session', 'secret', 'gate', 'tool', 'end']) {
+  for (const route of ['session', 'secret', 'tool', 'end']) {
     assert.equal((await post(`/api/meeting/${route}`, meeting, undefined, cookie)).status, 401);
     await meetingPost(route, meeting, bearer('nonexistent'), 401);
     await meetingPost(route, meeting, mcpToken('stacy'), 401);
@@ -142,7 +140,7 @@ test('meeting auth accepts the existing MCP bearer and binds the session to its 
   assert.equal(session.voice, 'eve');
   assert.equal(new URL(session.ws_url).searchParams.get('model'), session.model);
   assert.match(session.instructions, /Stacy.*meeting/);
-  assert.match(session.instructions, /only when the turn gate.*floor/);
+  assert.match(session.instructions, /speak only when you are asked/);
   assert.doesNotMatch(JSON.stringify(session), /Private Stacy|Jo Tester|test-xai-key|qs-stacy-room/);
   assert.deepEqual(session.tools.map((tool) => tool.name), ['send_task', 'mute_yourself', 'leave_meeting']);
   assert.match(session.instructions, /Never mention agents, handoffs/);
@@ -162,40 +160,15 @@ test('primary MCP token loses access to the previous bot after reassignment', as
   const primary = bearer('primary');
   const { call_id } = await meetingPost('session', meeting, primary);
   db.exec("UPDATE bots SET engine = NULL WHERE id = 'stacy'; UPDATE bots SET engine = 'primary' WHERE id = 'alex'");
-  await meetingPost('gate', gate(call_id, []), primary, 404);
+  await meetingPost('updates', { call_id }, primary, 404);
   await meetingPost('end', { call_id, transcript: [] });
 });
 
-test('gate applies direct address, follow-ups and bare cues from configured Owner display names', async () => {
+test('transcripts are bounded and rate limits apply across bearer aliases', async () => {
   const { call_id } = await meetingPost('session', meeting);
-  const ask = (speaker, text, lastTurnAt) => meetingPost('gate', gate(call_id, [say(speaker, text)], lastTurnAt));
-  const before = requests.length;
-  assert.deepEqual(await ask('Priya', 'Anyone have updates?'), { decision: 'silent' });
-  assert.deepEqual(await ask('Priya', 'Stacy, what is the status?'), { decision: 'respond' });
-  // Speech-to-text often spells the name differently.
-  assert.deepEqual(await ask('Priya', 'Hey Stacey, say something please.'), { decision: 'respond' });
-  assert.deepEqual(await ask('Priya', 'Staci, what is the status?'), { decision: 'respond' });
-  assert.deepEqual(await ask('Priya', 'Which update?', 1000), { decision: 'respond' });
-  assert.deepEqual(await ask('Owner', 'Mute yourself.'), { decision: 'silent' });
-  assert.deepEqual(await ask('Jo Tester Jr.', 'Mute yourself.'), { decision: 'silent' });
-  assert.deepEqual(await ask('jO tEsTeR', 'Mute yourself.'), { decision: 'silent', action: 'mute' });
-  assert.deepEqual(await ask('Priya', 'Unmute.'), { decision: 'silent' });
-  assert.deepEqual(await ask('Jo T.', 'Unmute.'), { decision: 'silent', action: 'unmute' });
-  assert.deepEqual(await ask('Priya', 'Stacy, mute yourself.'), { decision: 'silent', action: 'mute' });
-  assert.deepEqual(await ask('Priya', 'Stacy, go ahead.'), { decision: 'silent' });
-  assert.deepEqual(await ask('Priya', 'Stacy, unmute.'), { decision: 'silent', action: 'unmute' });
-  assert.deepEqual(await ask('Priya', 'What is the status?'), { decision: 'silent' });
-  assert.equal(requests.length, before);
-  await meetingPost('end', { call_id, transcript: [] });
-});
-
-test('gate and end bound transcript payloads and rate limits apply across bearer aliases', async () => {
-  const { call_id } = await meetingPost('session', meeting);
-  await meetingPost('gate', gate(call_id, Array(25).fill(say('Priya', 'Hello'))), bearer('stacy'), 400);
-  await meetingPost('gate', gate(call_id, [say('Priya', 'a'.repeat(512 * 1024))]), bearer('stacy'), 413);
   await meetingPost('end', { call_id, transcript: [say('Priya', 'a'.repeat(2 * 1024 * 1024))] }, bearer('stacy'), 413);
-  for (let count = 2; count < 120; count++) await meetingPost('gate', gate(call_id, []));
-  const response = await post('/api/meeting/gate', gate(call_id, []), bearer('primary'));
+  for (let count = 0; count < 40; count++) await meetingPost('updates', { call_id });
+  const response = await post('/api/meeting/updates', { call_id }, bearer('primary'));
   assert.equal(response.status, 429);
   assert.equal(response.headers.get('Retry-After'), '60');
   await meetingPost('end', { call_id, transcript: [] });
@@ -205,16 +178,12 @@ test('tool relay queues work only for the bound bot and rejects another Bot’s 
   const { call_id } = await meetingPost('session', meeting);
   const tool = { call_id, name: 'send_task', arguments: { request: 'Check the rollout.' } };
   await meetingPost('tool', tool, bearer('alex'), 404);
-  await meetingPost('gate', gate(call_id, []), bearer('alex'), 404);
+  await meetingPost('updates', { call_id }, bearer('alex'), 404);
   await meetingPost('end', { call_id, transcript: [] }, bearer('alex'), 404);
   await meetingPost('tool', { ...tool, name: 'search_conversations', arguments: { scope: 'everything' } }, bearer('stacy'), 403);
 
-  // A guest, even one named like the Owner, cannot hand the Agent work.
-  await meetingPost('gate', gate(call_id, [say('Owner', 'Stacy, check the rollout.')]));
-  const refused = await meetingPost('tool', tool);
-  assert.match(refused.output, /only the meeting host/);
-  await meetingPost('gate', gate(call_id, [{ ...say('Priya', 'Stacy, check the rollout.'), host: false }]));
-  assert.match((await meetingPost('tool', tool)).output, /only the meeting host/);
+  // Only what the caller says the Owner asked for becomes work.
+  for (const host of [undefined, false]) assert.match((await meetingPost('tool', { ...tool, host })).output, /only the meeting host/);
   assert.ok(!listRows('stacy').some(({ body }) => body.text === tool.arguments.request));
   // Mute and leave are carried out by the Agent's own bridge, never relayed.
   await meetingPost('tool', { call_id, name: 'leave_meeting', arguments: {} }, bearer('stacy'), 400);
@@ -230,12 +199,8 @@ test('tool relay queues work only for the bound bot and rejects another Bot’s 
   pushLanded(call_id, 'The draft is ready.');
   assert.deepEqual((await held).notes, ['The draft is ready.']);
   assert.ok(Date.now() - pushedAt < 1000);
-  // One-to-one: the bridge vouches for the host on the tool call itself.
-  assert.match((await meetingPost('tool', { ...tool, host: false })).output, /only the meeting host/);
-
-  await meetingPost('gate', gate(call_id, [{ ...say('Host', 'Stacy, check the rollout.'), host: true }]));
   const start = requests.length;
-  const handedOff = await meetingPost('tool', { ...tool, bot_id: 'alex' });
+  const handedOff = await meetingPost('tool', { ...tool, host: true, bot_id: 'alex' });
   assert.match(handedOff.output, /You are doing it now/);
   assert.doesNotMatch(handedOff.output, /^Handed off/);
   // Meeting requests run straight away, like chat requests; no approval card.
@@ -279,6 +244,14 @@ test('tool relay queues work only for the bound bot and rejects another Bot’s 
   assert.deepEqual(takeLanded(call_id), []);
 });
 
+test('work from a call nobody polls for results still lands in the chat', { timeout: 5000 }, async () => {
+  const { call_id } = await meetingPost('session', meeting);
+  const { taskSeq } = await meetingPost('tool', { call_id, name: 'send_task', arguments: { request: 'Send the notes.' }, host: true });
+  const reply = () => listRows('stacy').find(({ seq, body }) => seq > taskSeq && body.type === 'message' && body.role === 'assistant');
+  await waitFor(() => reply()?.body.text === 'Rollout checked.' && !isBotBusy('stacy'));
+  await meetingPost('end', { call_id, transcript: [] });
+});
+
 test('session rejects the long-lived API key even if returned by the mint endpoint', async (t) => {
   t.mock.method(http, 'fetch', () => Response.json({ value: 'test-xai-key', expires_at: Math.floor(Date.now() / 1000) + 300 }));
   const result = await meetingPost('session', meeting, bearer('stacy'), 502);
@@ -316,11 +289,11 @@ test('ongoing meetings survive two hours and abandoned rows close in place', asy
   const row = () => listRows('stacy').find(({ body }) => body.call?.id === call_id);
   const seq = row().seq;
   time += 90 * 60_000;
-  await meetingPost('gate', gate(call_id, []));
+  await meetingPost('updates', { call_id });
   time += 90 * 60_000;
-  await meetingPost('gate', gate(call_id, []));
+  await meetingPost('updates', { call_id });
   time += 120 * 60_000;
-  await meetingPost('gate', gate(call_id, []), bearer('stacy'), 404);
+  await meetingPost('updates', { call_id }, bearer('stacy'), 404);
   assert.equal(row().seq, seq);
   assert.equal(row().body.call.phase, 'ended');
   assert.equal(row().body.text, 'Meeting timed out');
@@ -367,20 +340,6 @@ test('end stores attributed transcript and updates the chat with a summary', { t
   assert.match(model.payload.input[1].content, /Priya: We shipped the rollout\.\nStacy: I will check the logs\./);
   assert.equal((await meetingPost('end', { call_id, transcript })).seq, ended.seq);
   await meetingPost('end', { call_id, transcript }, bearer('alex'), 404);
-  await meetingPost('gate', gate(call_id, transcript), bearer('stacy'), 404);
+  await meetingPost('updates', { call_id }, bearer('stacy'), 404);
   assert.equal(listRows('stacy').filter(({ body }) => body.call?.id === call_id && body.call.phase === 'ended').length, 1);
-});
-
-test('gate treats an Agent first name as addressing a full-named Agent', async () => {
-  db.exec("UPDATE bots SET name = 'Stacy Ross' WHERE id = 'stacy'");
-  try {
-    const { call_id } = await meetingPost('session', meeting);
-    const ask = (speaker, text) => meetingPost('gate', gate(call_id, [say(speaker, text)]));
-    assert.deepEqual(await ask('Priya', 'Stacy, can you give your update?'), { decision: 'respond' });
-    assert.deepEqual(await ask('Priya', 'Stacy, mute yourself please.'), { decision: 'silent', action: 'mute' });
-    assert.deepEqual(await ask('Priya', 'Ross is out today.'), { decision: 'silent' });
-    await meetingPost('end', { call_id, transcript: [] });
-  } finally {
-    db.exec("UPDATE bots SET name = 'Stacy' WHERE id = 'stacy'");
-  }
 });
