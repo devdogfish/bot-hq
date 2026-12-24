@@ -201,19 +201,13 @@ test('gate and end bound transcript payloads and rate limits apply across bearer
   await meetingPost('end', { call_id, transcript: [] });
 });
 
-test('tool relay queues work only for the bound bot and rejects cross-mode call IDs', { timeout: 5000 }, async () => {
+test('tool relay queues work only for the bound bot and rejects another Bot’s call IDs', { timeout: 5000 }, async () => {
   const { call_id } = await meetingPost('session', meeting);
   const tool = { call_id, name: 'send_task', arguments: { request: 'Check the rollout.' } };
   await meetingPost('tool', tool, bearer('alex'), 404);
   await meetingPost('gate', gate(call_id, []), bearer('alex'), 404);
   await meetingPost('end', { call_id, transcript: [] }, bearer('alex'), 404);
   await meetingPost('tool', { ...tool, name: 'search_conversations', arguments: { scope: 'everything' } }, bearer('stacy'), 403);
-  const voiceTool = await post('/api/voice/tool', { botId: 'stacy', callId: call_id, name: 'send_task', args: tool.arguments }, undefined, cookie);
-  assert.equal(voiceTool.status, 404);
-  const voiceSession = await post('/api/voice/session', { botId: 'stacy' }, undefined, cookie);
-  assert.equal(voiceSession.status, 200);
-  const { callId } = await voiceSession.json();
-  await meetingPost('tool', { ...tool, call_id: callId }, bearer('stacy'), 404);
 
   // A guest, even one named like the Owner, cannot hand the Agent work.
   await meetingPost('gate', gate(call_id, [say('Owner', 'Stacy, check the rollout.')]));
@@ -248,7 +242,7 @@ test('tool relay queues work only for the bound bot and rejects cross-mode call 
   await waitFor(() => requests.slice(start).some(({ url }) => url === 'https://hermes.meeting.test/v1/responses'));
   await waitFor(() => !isBotBusy('stacy'));
   assert.ok(!listRows('stacy').some(({ body }) => body.card === 'approval'));
-  // The finished task waits for the meeting voice to report it, like a voice call's [work_landed] note.
+  // The finished task waits for the meeting voice to report it.
   let landed = [];
   for (let tries = 0; tries < 50 && !landed.length; tries++) {
     landed = (await meetingPost('updates', { call_id })).notes;

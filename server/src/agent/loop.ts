@@ -944,7 +944,7 @@ async function runTurn(botId: string, trigger: Trigger, pauseRevision: number) {
     // A teammate's answer that arrives while the Bot is in a meeting reaches the meeting too, as it does a voice call.
     const landedCall = trigger.type === 'meeting' ? trigger.callId : trigger.type === 'bot' ? activeMeetingFor(botId) : undefined;
     if (landedCall) {
-      // Let the meeting voice tell the host how the work went, as a voice call's [work_landed] note does.
+      // Let the meeting voice tell the host how the work went.
       const last = db.prepare("SELECT body FROM rows WHERE bot_id=? AND kind='message' AND created_at>=? ORDER BY seq DESC LIMIT 1")
         .get(botId, turnStartedAt) as { body: string } | undefined;
       const body = last ? JSON.parse(last.body) : null;

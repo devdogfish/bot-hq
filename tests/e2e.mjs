@@ -115,30 +115,6 @@ await step('search palette opens the main bot', async () => {
   await shot('07-search');
 });
 
-await step('voice: session secret + realtime greeting audio', async () => {
-  const sess = await (await api('/api/voice/session', { method: 'POST', body: JSON.stringify({ botId }) })).json();
-  if (!sess.clientSecret) throw new Error('no client secret: ' + JSON.stringify(sess).slice(0, 200));
-  const { default: WebSocket } = await import('ws');
-  const audioChunks = await new Promise((resolve, reject) => {
-    const ws = new WebSocket(sess.websocketUrl, [`xai-client-secret.${sess.clientSecret}`]);
-    let n = 0;
-    const t = setTimeout(() => { ws.close(); n ? resolve(n) : reject(new Error('no audio within 25s')); }, 25000);
-    ws.on('open', () => {
-      ws.send(JSON.stringify({ type: 'session.update', session: sess.session }));
-      ws.send(JSON.stringify({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Say hi in five words.' }] } }));
-      ws.send(JSON.stringify({ type: 'response.create' }));
-    });
-    ws.on('message', (d) => {
-      const ev = JSON.parse(d.toString());
-      if (/audio\.delta$/.test(ev.type)) n++;
-      if (ev.type === 'response.done' && n) { clearTimeout(t); ws.close(); resolve(n); }
-      if (ev.type === 'error') { clearTimeout(t); ws.close(); reject(new Error(ev.error?.message ?? 'realtime error')); }
-    });
-  });
-  console.log(`   voice audio chunks: ${audioChunks}`);
-  await page.getByText('Start voice chat').first().waitFor({ timeout: 10000 });
-});
-
 await step('group chat: members reply via @mention', async () => {
   // Throwaway group: the QA bot plus the primary bot; @mention the QA bot.
   const bots = (await (await api('/api/bots')).json()).bots;

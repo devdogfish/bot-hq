@@ -1,16 +1,6 @@
-import type { VoiceOptions, VoiceSession } from '@shared/types';
+import type { VoiceOptions } from '@shared/types';
 
 export type { VoiceOptions };
-
-async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(`/api/voice${path}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (!res.ok) {
-    let msg = res.statusText;
-    try { msg = ((await res.json()) as { error?: string }).error ?? msg; } catch { /* not json */ }
-    throw new Error(msg || `HTTP ${res.status}`);
-  }
-  return res.json() as Promise<T>;
-}
 
 let optionsPromise: Promise<VoiceOptions> | null = null;
 
@@ -19,18 +9,19 @@ export const voiceApi = {
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json() as Promise<VoiceOptions>;
   }).catch((e) => { optionsPromise = null; throw e; })),
-  session: (botId: string) => post<VoiceSession>('/session', { botId }),
-  tool: (botId: string, callId: string, name: string, args: unknown) => post<{ output: string; taskSeq?: number }>('/tool', { botId, callId, name, args }),
-  end: (botId: string, callId: string, transcript: { role: 'user' | 'assistant'; text: string }[], error?: string) => post<{ ok: true }>('/end', { botId, callId, transcript, error }),
-  /** Best-effort end on tab close. */
-  endBeacon: (botId: string, callId: string, transcript: { role: 'user' | 'assistant'; text: string }[]) => {
-    try { navigator.sendBeacon('/api/voice/end', new Blob([JSON.stringify({ botId, callId, transcript })], { type: 'application/json' })); } catch { /* ignore */ }
-  },
-  async preview(p: { botId: string; voice?: string; speed?: number; language?: string; text?: string }): Promise<Int16Array> {
-    const res = await fetch('/api/voice/preview', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...p, codec: 'pcm' }) });
+  /** Plays a short sample of a voice, to its end. */
+  async preview(p: { botId: string; voice?: string; speed?: number; language?: string }): Promise<void> {
+    const res = await fetch('/api/voice/preview', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
     if (!res.ok) throw new Error('Preview unavailable');
-    const buf = await res.arrayBuffer();
-    return new Int16Array(buf, 0, buf.byteLength >> 1);
+    const url = URL.createObjectURL(await res.blob());
+    try {
+      const audio = new Audio(url);
+      await new Promise((done, fail) => {
+        audio.onended = done;
+        audio.onerror = () => fail(new Error('Preview unavailable'));
+        audio.play().catch(fail);
+      });
+    } finally { URL.revokeObjectURL(url); }
   },
   async transcribe(blob: Blob, language?: string, botId?: string): Promise<string> {
     const fd = new FormData();

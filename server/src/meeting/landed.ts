@@ -1,5 +1,4 @@
 // Results of work an Agent started from a meeting, waiting for its meeting bridge to say them.
-// Voice calls get these through the web client as [work_landed] notes; a meeting has no web client.
 
 const MAX_NOTES = 8;
 const MAX_NOTE_CHARS = 700;

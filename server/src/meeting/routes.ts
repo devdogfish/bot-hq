@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { env } from '../env.js';
 import { botFromMcpBearer, mcpCaller } from '../lib/mcp-auth.js';
 import { getBotRow } from '../store.js';
-import { beginCall, finishMeeting, ownCall, relayVoiceTool, voiceInstructions } from '../voice/index.js';
+import { beginCall, finishMeeting, handOff, ownCall, voiceInstructions } from '../voice/index.js';
 import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
 import { waitLanded } from './landed.js';
@@ -54,7 +54,7 @@ const endRequest = callRequest.extend({ transcript: z.array(turn).max(10_000) })
 
 function meetingCall(bot: MeetingBot, id: string) {
   const call = ownCall(bot.user_id, bot.id, id);
-  return call?.mode === 'meeting' && call.generation === bot.generation ? call : undefined;
+  return call?.generation === bot.generation ? call : undefined;
 }
 
 type MeetingEnv = { Variables: { bot: MeetingBot; body: unknown } };
@@ -109,9 +109,9 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
 
   const settings = settingsOf(bot, DEFAULT_VOICE);
   const session = await startXaiSession({
-    ...settings,
-    instructions: () => voiceInstructions(bot.user_id, bot, settings.language, 'meeting'),
-  }, 'meeting');
+    voice: settings.voice,
+    instructions: () => voiceInstructions(bot.user_id, bot, settings.language),
+  });
   if (!session) return c.json({ error: 'Could not start a meeting session' }, 502);
 
   // In particular, /mcp/primary can be rebound while the secret is being minted.
@@ -122,7 +122,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   }
 
   return c.json({
-    call_id: beginCall(current, 'meeting'),
+    call_id: beginCall(current),
     provider: 'xai',
     client_secret: session.clientSecret,
     ws_url: session.websocketUrl,
@@ -220,8 +220,8 @@ meetingApi.post('/tool', ...meetingRequest(16 * 1024, 12), (c) => {
   call.lastActivityAt = Date.now();
   // The bridge is the source of the host role either way: it marks gated turns, and in a one-to-one
   // call (where xAI replies without a gate round trip) it marks the tool call itself.
-  if (name === 'send_task' && !call.hostHasFloor && host !== true) return c.json({ output: GUEST_HANDOFF_REFUSED });
-  return c.json(relayVoiceTool(bot, name, args, call));
+  if (!call.hostHasFloor && host !== true) return c.json({ output: GUEST_HANDOFF_REFUSED });
+  return c.json(handOff(bot, args, call));
 });
 
 // Finished work the Agent started from this meeting, for its voice to report. With `wait` the request is held until a

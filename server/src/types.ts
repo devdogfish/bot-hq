@@ -209,22 +209,6 @@ export interface VoiceOptions {
   speeds: number[];
 }
 
-export interface VoiceSessionConfig {
-  clientSecret: string;
-  expiresAt: number;
-  model: string;
-  websocketUrl: string;
-  sampleRate: number;
-  instructions: string;
-  voice: string;
-  speed: number;
-  language: string;
-  tools: unknown[];
-  session: Record<string, unknown>;
-}
-
-export type VoiceSession = VoiceSessionConfig & { callId: string };
-
 export interface NoticeBody { type: 'notice'; text: string; tone?: 'info' | 'warn' | 'error'; routineId?: string }
 
 export type ActivityKind =

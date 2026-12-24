@@ -3,7 +3,6 @@ import type { Bot } from '@shared/types';
 import { useStore } from '../store';
 import { voiceApi, type VoiceOptions } from '../voice/api';
 import { endCall, isCallActive, startCall, useCall } from '../calls/call';
-import { previewVoice } from '../voice/call';
 import { Icon } from './Icon';
 import { MiniSelect } from './MiniSelect';
 
@@ -57,7 +56,7 @@ export function VoiceSettings({ bot }: { bot: Bot }) {
   const preview = async () => {
     if (previewing || changingVoice) return;
     setPreviewing(true); setError(null);
-    try { await previewVoice({ botId: bot.id, voice: bot.voice, speed: bot.voiceSpeed, language: bot.voiceLanguage }); }
+    try { await voiceApi.preview({ botId: bot.id, voice: bot.voice, speed: bot.voiceSpeed, language: bot.voiceLanguage }); }
     catch (e) { setError((e as Error).message || 'Preview unavailable'); }
     finally { setPreviewing(false); }
   };

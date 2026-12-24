@@ -1,14 +1,12 @@
 import { env } from '../env.js';
 import type { VoiceOption } from '../types.js';
-import { MEETING_TOOLS, VOICE_TOOLS } from './tools.js';
+import { MEETING_TOOLS } from './tools.js';
 
 export const XAI = 'https://api.x.ai/v1';
 export const DEFAULT_VOICE = 'luna';
 
 interface SessionSettings {
   voice: string;
-  language: string;
-  speed: number;
   instructions: () => string;
 }
 const VOICE_MODEL = process.env.XAI_VOICE_MODEL ?? 'grok-voice-latest';
@@ -60,40 +58,17 @@ export async function mintXaiSecret() {
   return { clientSecret: secret.value, expiresAt: secret.expires_at };
 }
 
-export async function startXaiSession(
-  s: SessionSettings,
-  mode: 'voice' | 'meeting' = 'voice',
-) {
+export async function startXaiSession(s: SessionSettings) {
   const secret = await mintXaiSecret();
   if (!secret) return null;
-  const tools = mode === 'meeting' ? MEETING_TOOLS : VOICE_TOOLS;
-
-  const instructions = s.instructions();
-  const session: Record<string, unknown> = {
-    voice: s.voice,
-    instructions,
-    turn_detection: mode === 'meeting' ? null : { type: 'server_vad' },
-    tools,
-    audio: {
-      input: {
-        format: { type: 'audio/pcm', rate: SAMPLE_RATE },
-        transcription: { model: 'grok-transcribe', ...(s.language !== 'auto' ? { language_hint: s.language } : {}) },
-      },
-      output: { format: { type: 'audio/pcm', rate: SAMPLE_RATE }, speed: s.speed },
-    },
-  };
-
   return {
-    ...secret,
+    clientSecret: secret.clientSecret,
     model: VOICE_MODEL,
     websocketUrl: `wss://api.x.ai/v1/realtime?model=${encodeURIComponent(VOICE_MODEL)}`,
     sampleRate: SAMPLE_RATE,
-    instructions,
+    instructions: s.instructions(),
     voice: s.voice,
-    speed: s.speed,
-    language: s.language,
-    tools,
-    session,
+    tools: MEETING_TOOLS,
   };
 }
 
@@ -101,22 +76,18 @@ export const xaiProvider = {
   get available() { return !!env.xaiKey; },
   unavailableMessage: 'Set XAI_API_KEY to use voice.',
   listVoices,
-  startSession: startXaiSession,
-  async preview({ voice, language, text, speed, codec }: { voice: string; language: string; text: string; speed: number; codec: 'pcm' | 'mp3' }) {
+  async preview({ voice, language, text, speed }: { voice: string; language: string; text: string; speed: number }) {
     const r = await fetch(`${XAI}/tts`, {
       method: 'POST',
       headers: { ...xaiHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, voice_id: voice, language, speed, output_format: { codec, sample_rate: SAMPLE_RATE } }),
+      body: JSON.stringify({ text, voice_id: voice, language, speed, output_format: { codec: 'mp3', sample_rate: SAMPLE_RATE } }),
       signal: AbortSignal.timeout(30_000),
     }).catch(() => null);
     if (!r?.ok) {
       console.warn('[voice] tts failed', r?.status, (await r?.text().catch(() => ''))?.slice(0, 200));
       return null;
     }
-    return {
-      body: await r.arrayBuffer(),
-      contentType: codec === 'pcm' ? `audio/pcm;rate=${SAMPLE_RATE}` : 'audio/mpeg',
-    };
+    return r.arrayBuffer();
   },
   async transcribe(file: File, lang: string) {
     const out = new FormData();
