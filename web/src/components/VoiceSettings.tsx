@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { Bot } from '@shared/types';
 import { useStore } from '../store';
 import { voiceApi, type VoiceOptions } from '../voice/api';
-import { endCall, isCallActive, previewVoice, startCall, useVoice } from '../voice/call';
+import { endCall, isCallActive, startCall, useCall } from '../calls/call';
+import { previewVoice } from '../voice/call';
 import { Icon } from './Icon';
 import { MiniSelect } from './MiniSelect';
 
@@ -22,7 +23,7 @@ export function VoiceSettings({ bot }: { bot: Bot }) {
   const [changingVoice, setChangingVoice] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const inCall = useVoice((s) => isCallActive(s) && s.botId === bot.id);
+  const inCall = useCall((s) => isCallActive(s) && s.botId === bot.id);
 
   useEffect(() => { voiceApi.options().then(setOpts).catch(() => {}); }, []);
   useEffect(() => setError(null), [bot.id]);

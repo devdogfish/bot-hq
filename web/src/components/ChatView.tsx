@@ -11,7 +11,7 @@ import { StepsHistory, Transcript } from './Transcript';
 import { isWaitingForYou } from '../lib/phrases';
 import { VoiceCallBar } from './VoiceCallBar';
 import { ChevronLeft, Phone } from 'lucide-react';
-import { isCallActive, startCall, useVoice } from '../voice/call';
+import { isCallActive, startCall, useCall } from '../calls/call';
 
 /** The Alfred header shows only the first name: "Robin", not "Robin Diaz · Personal Assistant". */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -30,7 +30,7 @@ export function ChatView() {
   const menuButton = useRef<HTMLButtonElement>(null);
   const [toast, setToast] = useState<string | null>(null);
   const rows = useMemo(() => sortedRows(transcript), [transcript]);
-  const inCall = useVoice((v) => isCallActive(v) && !!bot && v.botId === bot.id);
+  const inCall = useCall((v) => isCallActive(v) && !!bot && v.botId === bot.id);
 
   if (!bot) {
     return (

@@ -3,7 +3,7 @@ import type { Bot } from '@shared/types';
 import { api } from '../lib/api';
 import { ArrowUp, AudioLines, Mic, Plus, Square } from 'lucide-react';
 import { Menu } from './Menu';
-import { endCall, isCallActive, startCall, useVoice } from '../voice/call';
+import { endCall, isCallActive, startCall, useCall } from '../calls/call';
 import { useDictation } from '../voice/dictation';
 import { flySent } from '@quantself/chat-motion';
 import { useStore } from '../store';
@@ -101,7 +101,7 @@ export function Composer({ bot, running, pausePending }: { bot: Bot; running: bo
     });
   };
   const dictation = useDictation(insertText, setError, bot.voiceLanguage, bot.id);
-  const inCall = useVoice((s) => isCallActive(s) && s.botId === bot.id);
+  const inCall = useCall((s) => isCallActive(s) && s.botId === bot.id);
 
   const hasText = text.trim().length > 0;
 

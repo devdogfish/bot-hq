@@ -3,7 +3,7 @@ import { Mic, MicOff, Minimize2, Volume2, VolumeX } from 'lucide-react';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { botVars } from '../lib/colors';
 import { useStore } from '../store';
-import { callLevels, endCall, toggleMute, toggleSpeaker, useVoice } from '../voice/call';
+import { agentLevel, dismissCallError, endCall, isCallActive, toggleMute, toggleSpeaker, useCall } from '../calls/call';
 
 function HangUpGlyph() {
   return (
@@ -25,12 +25,12 @@ const fmt = (ms: number) => {
  * connecting, live, or just failed.
  */
 export function VoiceCallBar() {
-  const v = useVoice();
+  const v = useCall();
   const bot = useStore((s) => s.bots.find((b) => b.id === v.botId));
   const [now, setNow] = useState(Date.now());
   const [mini, setMini] = useState(false);
   const avatarRef = useRef<HTMLSpanElement>(null);
-  const active = v.status === 'connecting' || v.status === 'live';
+  const active = isCallActive(v);
 
   useEffect(() => {
     if (v.status !== 'live') return;
@@ -47,7 +47,7 @@ export function VoiceCallBar() {
     let raf = 0;
     let out = 0;
     const tick = () => {
-      out = out * 0.7 + callLevels().out * 0.3;
+      out = out * 0.7 + agentLevel() * 0.3;
       avatarRef.current?.style.setProperty('--out', out.toFixed(3));
       raf = requestAnimationFrame(tick);
     };
@@ -55,13 +55,12 @@ export function VoiceCallBar() {
     return () => cancelAnimationFrame(raf);
   }, [active]);
 
-  if (v.status === 'idle' || v.status === 'ending' || !bot) return null;
+  if (v.status === 'idle' || !bot) return null;
 
   const sub =
     v.status === 'connecting' ? 'Connecting…'
     : v.status === 'error' ? v.error ?? 'Call ended'
     : v.startedAt ? fmt(now - v.startedAt) : '0:00';
-  const dismiss = () => useVoice.setState({ status: 'idle', botId: null, error: null });
   const mic = (
     <button type="button" className={`vcard__btn${v.muted ? ' is-on' : ''}`} onClick={toggleMute} aria-pressed={v.muted} aria-label={v.muted ? 'Unmute' : 'Mute'} title={v.muted ? 'Unmute' : 'Mute'}>
       {v.muted ? <MicOff size={15} strokeWidth={2} aria-hidden /> : <Mic size={15} strokeWidth={2} aria-hidden />}
@@ -84,7 +83,7 @@ export function VoiceCallBar() {
           </span>
         </button>
         <div className="vcard__actions">
-          {active ? <>{mic}{end}</> : <button type="button" className="vcard__btn" onClick={dismiss}>Dismiss</button>}
+          {active ? <>{mic}{end}</> : <button type="button" className="vcard__btn" onClick={dismissCallError}>Dismiss</button>}
         </div>
       </div>
     );
@@ -109,7 +108,7 @@ export function VoiceCallBar() {
             {end}
             {mic}
           </>
-        ) : <button type="button" className="vcard__btn" onClick={dismiss}>Dismiss</button>}
+        ) : <button type="button" className="vcard__btn" onClick={dismissCallError}>Dismiss</button>}
       </div>
     </div>
   );
