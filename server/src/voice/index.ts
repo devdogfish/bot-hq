@@ -12,6 +12,7 @@ import { listMemories } from '../engine-memory.js';
 import { identity } from '../agent/identity.js';
 import { setMeetingLookup } from '../meeting/landed.js';
 
+import { isSmallTalk } from './small-talk.js';
 import { LANGUAGES, SPEEDS, clampSpeed, langName, settingsOf } from './settings.js';
 import { DEFAULT_VOICE, XAI, startXaiSession, xaiProvider } from './xai.js';
 
@@ -363,19 +364,23 @@ voiceApi.post('/end', async (c) => {
  * follow up on the call. Hand it the transcript of a call with the Owner alone (every other speaker is "Owner"):
  * a group meeting's other speakers are not trusted to start work.
  */
-export function transcriptHandOff(botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number) {
+export function transcriptHandOff(botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number, tasks: string[] = []) {
   const agent = botName.normalize('NFKC').trim().toLowerCase();
   const others = transcript.filter((t) => (t.speaker ?? '').normalize('NFKC').trim().toLowerCase() !== agent);
   if (!others.length || others.some((t) => t.speaker !== 'Owner')) return null;
+  // Hello and goodbye leave nothing to follow up on
+  if (!tasks.length && others.every((t) => isSmallTalk(t.text, botName))) return null;
   const lines = transcript.map((t) => `${t.speaker ?? (t.role === 'user' ? 'Owner' : botName)}: ${t.text}`).join('\n').slice(-12_000);
   return `[Call with the Owner ended (${fmtDuration(durationMs)}). Its transcript follows. Speech recognition mishears words, `
     + `so read for meaning. Check that everything the Owner asked for on the call was done; do what is still open, correct `
-    + `anything said on the call that was wrong or promised and not done, then reply in a few lines: done, not done and why.]\n${lines}`;
+    + `anything said on the call that was wrong or promised and not done, then reply in a few lines: done, not done and why. `
+    + `The call is over and so is any shared screen: meeting_status and other meeting tools cannot tell you what the voice saw or did, `
+    + `so their errors are no reason to doubt it. Take what it read from the screen as seen.]\n${lines}`;
 }
 
 function handTranscriptToBot(call: CallToClose, botName: string, transcript: NonNullable<VoiceCallRecord['transcript']>, durationMs: number) {
   if (call.mode !== 'meeting') return;
-  const text = transcriptHandOff(botName, transcript, durationMs);
+  const text = transcriptHandOff(botName, transcript, durationMs, call.tasks);
   if (text && !isBotResetting(call.botId)) enqueue(call.botId, { type: 'user', text });
 }
 
