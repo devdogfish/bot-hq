@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BotAvatarFor } from '../avatar/BotAvatar';
 import { api } from '../lib/api';
 import { botVars } from '../lib/colors';
@@ -11,7 +11,7 @@ import { StepsHistory, Transcript } from './Transcript';
 import { isWaitingForYou } from '../lib/phrases';
 import { VoiceCallBar } from './VoiceCallBar';
 import { ChevronLeft, Phone } from 'lucide-react';
-import { isCallActive, startCall, useCall } from '../calls/call';
+import { isCallActive, loadLivekit, startCall, useCall } from '../calls/call';
 
 /** The Alfred header shows only the first name: "Robin", not "Robin Diaz · Personal Assistant". */
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
@@ -31,6 +31,8 @@ export function ChatView() {
   const [toast, setToast] = useState<string | null>(null);
   const rows = useMemo(() => sortedRows(transcript), [transcript]);
   const inCall = useCall((v) => isCallActive(v) && !!bot && v.botId === bot.id);
+  const callable = !!bot && bot.kind !== 'muse';
+  useEffect(() => { if (callable) void loadLivekit().catch(() => {}); }, [callable]);
 
   if (!bot) {
     return (
@@ -106,7 +108,7 @@ export function ChatView() {
               <Icon name="sidebar" opacity={0.66} style={{ transform: 'scaleX(-1)' }} />
             </button>
           )}
-          {!inCall && bot.kind !== 'muse' && (
+          {!inCall && callable && (
             <button type="button" className="icon-btn icon-btn--bordered chat__call" onClick={() => startCall(bot.id)} aria-label={`Call ${firstName(bot.name)}`} title={`Call ${firstName(bot.name)}`}>
               <Phone size={16} strokeWidth={1.75} aria-hidden />
             </button>

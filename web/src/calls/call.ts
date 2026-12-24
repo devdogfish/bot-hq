@@ -36,6 +36,9 @@ const PROBLEM: Partial<Record<EndedBy, string>> = {
   connection: 'Call dropped',
 };
 
+/** Not in the page's own bundle. A chat with a call button loads it ahead, so that a first call does not wait for the download. */
+export const loadLivekit = () => import('livekit-client');
+
 class Call {
   over = false;
   private access?: CallAccess;
@@ -51,7 +54,7 @@ class Call {
   async start() {
     window.addEventListener('pagehide', this.leavePage);
     useCall.setState({ ...IDLE, status: 'connecting', botId: this.botId });
-    const library = import('livekit-client');
+    const library = loadLivekit();
     const [mic, room] = await Promise.allSettled([
       library.then((lk) => lk.createLocalAudioTrack(MIC)),
       this.join(library),
@@ -64,7 +67,7 @@ class Call {
     await this.room!.localParticipant.publishTrack(this.mic!).catch(() => this.end('connection'));
   }
 
-  private async join(library: Promise<typeof import('livekit-client')>) {
+  private async join(library: ReturnType<typeof loadLivekit>) {
     this.access = await post<CallAccess>('/api/calls', { botId: this.botId });
     this.mark('answered');
     if (this.over) return this.tellEnd('owner'); // hung up before Quantself had answered

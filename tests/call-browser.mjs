@@ -136,6 +136,14 @@ async function agentJoins(call, attributes) {
 }
 const gone = (agent) => until('the Agent’s side is out of the room', () => agent.evaluate(() => window.gone)).then(() => agent.evaluate(() => window.gone));
 
+test('the LiveKit library is loaded before the call button is pressed', { timeout: 20_000 }, async () => {
+  page = await context.newPage();
+  const library = page.waitForResponse((response) => /\/livekit-client[^/]*\.js$/.test(response.url()), { timeout: 8000 });
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Call Trevor', exact: true }).waitFor();
+  assert.ok((await library).ok());
+});
+
 test('a call is heard on both sides, mutes, and hanging up ends it for both', { timeout: 40_000 }, async () => {
   const call = await press();
   assert.match(await card().textContent(), /Connecting/);
