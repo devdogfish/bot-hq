@@ -93,7 +93,7 @@ class Call {
       .on(RoomEvent.AudioPlaybackStatusChanged, (canPlay) => { if (!canPlay) useCall.setState({ speakerOff: true }); })
       .on(RoomEvent.ParticipantAttributesChanged, (changed, p) => {
         if (!byAgent(p)) return;
-        if (changed['lk.agent.state'] === 'speaking') this.mark('firstWord');
+        this.hearFirstWord();
         if (changed['bot.end']) this.said = changed['bot.end'] as EndedBy;
       })
       .on(RoomEvent.Disconnected, (reason) => this.end(this.said ?? (reason === DisconnectReason.ROOM_DELETED ? 'room_closed' : 'connection')));
@@ -104,8 +104,11 @@ class Call {
   private agentHere() {
     clearTimeout(this.timer);
     this.mark('agentIn');
+    this.hearFirstWord(); // it may be talking already
     if (useCall.getState().status === 'connecting') useCall.setState({ status: 'live', startedAt: Date.now() });
   }
+
+  private hearFirstWord() { if (this.agent?.attributes['lk.agent.state'] === 'speaking') this.mark('firstWord'); }
 
   /** Ends the call after `ms`, unless the Agent is there by then. */
   private expect(reason: EndedBy, ms: number) {

@@ -301,7 +301,7 @@ A routine prompt that contains `{{messages-digest}}` gets the Owner's daily Mess
 
 ## Voice calls
 
-The call button asks Quantself for a LiveKit room (Quantself ADR 0173). Set `HQ_CALLS_URL` to the Quantself origin and `HQ_CALLS_KEY` to a Quantself key that may only start and end calls with Agents. The Owner's browser talks to the LiveKit server itself; Bot HQ's server never does. Without the two settings the button answers "Calls are not set up."
+The call button asks Quantself for a LiveKit room (Quantself ADR 0173). Set `HQ_CALLS_URL` to the Quantself origin and `HQ_CALLS_KEY` to a Quantself key whose only permission is `agent-calls:write`. Only the Owner can make one, in Quantself's Settings: to an Agent, whoever starts a call with it is the Owner. The Owner's browser talks to the LiveKit server itself; Bot HQ's server never does. Without the two settings the button answers "Calls are not set up."
 
 ## Monitor Agent gateways
 

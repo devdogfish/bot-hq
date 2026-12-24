@@ -28,8 +28,8 @@ const freePort = async () => {
   server.close();
   return port;
 };
-const tokenFor = (room, identity) => {
-  const token = new AccessToken(KEY, SECRET, { identity });
+const tokenFor = (room, identity, attributes) => {
+  const token = new AccessToken(KEY, SECRET, { identity, attributes });
   token.addGrant({ roomJoin: true, room, canUpdateOwnMetadata: true });
   return token.toJwt();
 };
@@ -119,7 +119,7 @@ async function press() {
   return calls.at(-1);
 }
 /** The Agent joins, plays a tone and says it is speaking. */
-async function agentJoins(call) {
+async function agentJoins(call, attributes) {
   const agent = await context.newPage();
   await agent.goto(agentUrl);
   await agent.evaluate(async ([url, token]) => {
@@ -131,7 +131,7 @@ async function agentJoins(call) {
     tone.connect(out); tone.start();
     await room.localParticipant.publishTrack(out.stream.getAudioTracks()[0], { source: 'microphone' });
     await room.localParticipant.setAttributes({ 'lk.agent.state': 'speaking' });
-  }, [livekit, await tokenFor(call.room, 'bot-trevor')]);
+  }, [livekit, await tokenFor(call.room, 'bot-trevor', attributes)]);
   return agent;
 }
 const gone = (agent) => until('the Agent’s side is out of the room', () => agent.evaluate(() => window.gone)).then(() => agent.evaluate(() => window.gone));
@@ -167,7 +167,7 @@ test('a call is heard on both sides, mutes, and hanging up ends it for both', { 
 
 test('a goodbye ends it on this side too, without an error', { timeout: 40_000 }, async () => {
   const call = await press();
-  const agent = await agentJoins(call);
+  const agent = await agentJoins(call, { 'lk.agent.state': 'speaking' }); // it can be talking before this side sees it
   await card().getByText(/^0:0\d$/).waitFor();
   await agent.evaluate(() => room.localParticipant.setAttributes({ 'bot.end': 'goodbye' }));
   const at = Date.now();
@@ -176,6 +176,8 @@ test('a goodbye ends it on this side too, without an error', { timeout: 40_000 }
   assert.ok(Date.now() - at < 1500, 'at once');
   assert.equal(await gone(agent), 'ROOM_DELETED');
   await until('the report is in', () => ended.some((e) => e.id === call.id && e.endedBy === 'goodbye'));
+  const { steps } = ended.find((e) => e.id === call.id);
+  assert.ok(steps.firstWord - steps.agentIn < 20, `first word counted as heard: ${JSON.stringify(steps)}`);
 });
 
 test('an Agent that never comes, crashes or can’t be called says so, and leaves no room open', { timeout: 60_000 }, async () => {
