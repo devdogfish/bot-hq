@@ -375,12 +375,27 @@ api.post('/bots/:id/cards/:seq/answer', async (c) => {
   return c.json({ ok: true });
 });
 
+/** The Owner's yes to work asked for in a meeting: from here on it is their own message. */
+api.post('/bots/:id/cards/:seq/start', (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  if (isBotResetting(b.id)) return c.json({ error: 'Bot maintenance is already in progress.' }, 409);
+  if (b.archived_at != null) return c.json({ error: 'This Bot is archived.' }, 409);
+  if (b.paused) return c.json({ error: 'This bot is paused.' }, 409);
+  const row = getRow(b.id, Number(c.req.param('seq')));
+  if (row?.body.type !== 'card' || row.body.card !== 'meeting-request') return c.json({ error: 'not a meeting request' }, 400);
+  if (row.body.status !== 'pending') return c.json({ error: 'This was decided already.' }, 409);
+  updateRow(b.id, row.seq, { ...row.body, status: 'started' });
+  return c.json({ row: postOwnerMessage(b, row.body.request) });
+});
+
 api.post('/bots/:id/cards/:seq/dismiss', (c) => {
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
   const row = getRow(b.id, Number(c.req.param('seq')));
   if (!row || row.body.type !== 'card') return c.json({ error: 'not a card' }, 400);
   if (row.body.card === 'secure-input') return c.json({ error: 'Use Decline on the secure input card.' }, 400);
+  if (row.body.card === 'meeting-request' && row.body.status !== 'pending') return c.json({ error: 'This was decided already.' }, 409);
   if (row.body.card === 'connect' && b.paused) return c.json({ error: 'This bot is paused.' }, 409);
   const body: any = { ...row.body, status: row.body.card === 'connect' ? 'skipped' : 'dismissed' };
   updateRow(b.id, row.seq, body);

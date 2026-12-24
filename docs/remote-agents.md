@@ -92,7 +92,9 @@ Owner cookie header value (`bothq_session=<value>`) and pass
 
 `POST /api/meeting/session` takes `{ "kind": "call" }` for a call of the Owner alone with the Agent. After such a call the
 Agent gets the transcript and finishes what the Owner asked for. Any other value, or none, counts as a meeting with
-others: its transcript is kept in the chat and starts no work, and only `send_task` during the meeting does.
+others: its transcript is kept in the chat and starts no work. `send_task` in a meeting only puts the card **Asked for in a
+meeting** into the Agent's chat, because the Owner's microphone also hears guests on their loudspeakers. The Agent does not see
+it until the Owner presses **Do it** there; then it is the Owner's own message.
 
 ## A fresh voice secret
 

@@ -29,7 +29,7 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 // ---------- the voice agent ----------
 
 /** Who the Agent is on a call or in a meeting. The words also reach the Agent's machine. */
-export function voiceInstructions(userId: string, bot: any, language: string): string {
+export function voiceInstructions(userId: string, bot: any, language: string, alone: boolean): string {
   const lang = language !== 'auto' ? langName(language) : null;
   // The Owner's name stays out of the meeting session, which is handed to the Agent's machine.
   const owner = 'the Owner';
@@ -43,7 +43,8 @@ In a group call, speak only when you are asked. In a one-to-one call, talk natur
 
 # With ${owner}, the host
 Be open and candid, as with your boss: share what you know about your work, your teammates and their roles.
-When ${owner} asks for something you can't answer from the conversation, such as sharing your screen, opening or looking something up, who should take a task, or messaging a teammate, call send_task with a self-contained request and the meeting context. Never say you can't do these. Say briefly that you're on it, then stop talking.
+When ${owner} asks for something you can't answer from the conversation, such as sharing your screen, opening or looking something up, who should take a task, or messaging a teammate, call send_task with a self-contained request and the meeting context. Never say you can't do these. ${alone ? "Say briefly that you're on it, then stop talking."
+    : `It waits in the chat until ${owner} says yes there, so say briefly that you noted it. Never say that it is started or done.`}
 When a Bot HQ note says work finished, tell ${owner} the outcome in a sentence or two in your own words. Only report results you actually have.
 When ${owner} asks you to mute, call mute_yourself. When ${owner} asks you to leave, say a short goodbye and call leave_meeting. Never claim you did either without calling the tool.
 
@@ -98,19 +99,39 @@ voiceApi.get('/options', async (c) => {
   return c.json(options);
 });
 
-/** Work asked for on a call: a turn for the Bot, whose result the call hears of (meeting/landed.ts). */
+/**
+ * Work asked for on a call. From the Owner alone it is a turn for the Bot, whose result the call hears of (meeting/landed.ts).
+ * In a meeting the Owner's microphone also picks up guests on their loudspeakers, so there it only becomes a card, and
+ * starts when the Owner says yes in the chat (routes.ts). Until then no Agent sees it: cards reach nobody but the Owner.
+ */
 export function handOff(bot: { id: string; paused: boolean }, args: Record<string, unknown>, call: ActiveCall): { output: string; taskSeq?: number } {
   if (isBotResetting(bot.id)) return { output: 'Bot maintenance is in progress. Ask the user to try again.' };
+  if (call.kind !== 'call') return noteForOwner(bot.id, args, call);
   if (bot.paused) return { output: 'This bot is paused. Ask the user to resume it before handing off work.' };
-  const request = typeof args.request === 'string' ? args.request.trim() : '';
-  if (!request) return { output: 'Error: request is empty. Ask the user what they want done.' };
-  if (request.length > 2_000) return { output: 'Error: Keep meeting requests under 2,000 characters.' };
+  const { request, problem } = requestOf(args);
+  if (problem) return { output: problem };
   if (!enqueue(bot.id, { type: 'meeting', text: request, callId: call.id })) {
     return { output: 'This bot cannot accept meeting requests right now.' };
   }
   const row = appendRow(bot.id, 'message', { type: 'message', role: 'user', text: request, from: { kind: 'voice', id: call.id, name: 'Meeting' } });
   call.tasks.push(clip(request, 200));
   return { output: 'You are doing it now. Tell them briefly in your own words that you are on it (never mention handing off or another agent), then wait.', taskSeq: row.seq };
+}
+
+function requestOf(args: Record<string, unknown>): { request: string; problem?: string } {
+  const request = typeof args.request === 'string' ? args.request.trim() : '';
+  if (!request) return { request, problem: 'Error: request is empty. Ask the user what they want done.' };
+  if (request.length > 2_000) return { request, problem: 'Error: Keep meeting requests under 2,000 characters.' };
+  return { request };
+}
+
+function noteForOwner(botId: string, args: Record<string, unknown>, call: ActiveCall): { output: string } {
+  const { request, problem } = requestOf(args);
+  if (problem) return { output: problem };
+  appendRow(botId, 'card', { type: 'card', card: 'meeting-request', request, callId: call.id, status: 'pending' });
+  db.prepare('UPDATE bots SET unread = unread + 1 WHERE id=?').run(botId);
+  emitBot(botId);
+  return { output: "Noted. It waits for the Owner in the chat; say so in a few words, don't say it is done or started." };
 }
 
 const xai = env.xaiKey ? new OpenAI({ apiKey: env.xaiKey, baseURL: XAI, timeout: 45_000, logLevel: 'off' }) : null;

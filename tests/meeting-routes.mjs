@@ -175,7 +175,7 @@ test('transcripts are bounded and rate limits apply across bearer aliases', asyn
 });
 
 test('tool relay queues work only for the bound bot and rejects another Bot’s call IDs', { timeout: 5000 }, async () => {
-  const { call_id } = await meetingPost('session', meeting);
+  const { call_id } = await meetingPost('session', { kind: 'call' });
   const tool = { call_id, name: 'send_task', arguments: { request: 'Check the rollout.' } };
   await meetingPost('tool', tool, bearer('alex'), 404);
   await meetingPost('updates', { call_id }, bearer('alex'), 404);
@@ -245,7 +245,7 @@ test('tool relay queues work only for the bound bot and rejects another Bot’s 
 });
 
 test('work from a call nobody polls for results still lands in the chat', { timeout: 5000 }, async () => {
-  const { call_id } = await meetingPost('session', meeting);
+  const { call_id } = await meetingPost('session', { kind: 'call' });
   const { taskSeq } = await meetingPost('tool', { call_id, name: 'send_task', arguments: { request: 'Send the notes.' }, host: true });
   const reply = () => listRows('stacy').find(({ seq, body }) => seq > taskSeq && body.type === 'message' && body.role === 'assistant');
   await waitFor(() => reply()?.body.text === 'Rollout checked.' && !isBotBusy('stacy'));
@@ -277,12 +277,71 @@ test('what the Owner tells a guest starts no work: a meeting, no mark or an unkn
     assert.ok(!isBotBusy('stacy'), JSON.stringify(body));
     assert.equal(recordOf(call_id).transcript[1].text, toGuest[1].text, 'it is still there to read');
   }
-  // What was asked for with send_task still is work.
-  const { call_id } = await meetingPost('session', { kind: 'meeting' });
-  const { taskSeq } = await meetingPost('tool', { call_id, name: 'send_task', arguments: { request: 'Book the room.' }, host: true });
-  await meetingPost('end', { call_id, transcript: toGuest });
-  await waitFor(() => !isBotBusy('stacy') && listRows('stacy').some(({ seq, body }) => seq > taskSeq && body.role === 'assistant'));
   assert.equal(contractRuns(), before);
+});
+
+const cards = (request) => listRows('stacy').filter(({ body }) => body.card === 'meeting-request' && body.request === request);
+const hermesRuns = (text) => requests.filter(({ url, payload }) => url === 'https://hermes.meeting.test/v1/responses' && JSON.stringify(payload).includes(text)).length;
+const decide = (seq, what, headers = [undefined, cookie], bot = 'stacy') => post(`/api/bots/${bot}/cards/${seq}/${what}`, {}, ...headers);
+async function askedInMeeting(request, body = { kind: 'meeting' }) {
+  time += 60_001;
+  const session = await meetingPost('session', body);
+  const answer = await meetingPost('tool', { call_id: session.call_id, name: 'send_task', arguments: { request }, host: true });
+  assert.match(answer.output, /waits for the Owner/, JSON.stringify(body));
+  assert.equal(answer.taskSeq, undefined);
+  await meetingPost('end', { call_id: session.call_id, transcript: [say('Owner', request)] });
+  return { seq: cards(request).at(-1).seq, session };
+}
+
+test('work asked for in a meeting waits for the Owner’s yes, and no Agent hears of it before', { timeout: 10_000 }, async () => {
+  for (const [n, body] of [{ kind: 'meeting' }, {}, { kind: 'Call' }, { kind: ['call'] }].entries()) {
+    const request = `Send Anna offer ${n}.`;
+    const { seq, session } = await askedInMeeting(request, body);
+    assert.match(session.instructions, /waits in the chat until the Owner says yes/);
+    assert.doesNotMatch(session.instructions, /Say briefly that you're on it/);
+    assert.ok(!isBotBusy('stacy'));
+    // Neither the Agent's own next turn nor a teammate's message carries it
+    assert.equal((await post('/api/bots/stacy/messages', { text: `Hello ${n}` }, undefined, cookie)).status, 200);
+    assert.ok(enqueueBotMessage('alex', 'stacy', `Hi ${n}`, 1));
+    await waitFor(() => hermesRuns(`Hi ${n}`) === 1 && !isBotBusy('stacy'));
+    assert.equal(hermesRuns(request), 0);
+    assert.ok(!listRows('stacy').some(({ body }) => body.type === 'message' && body.text === request));
+    assert.equal(cards(request)[0].body.status, 'pending');
+    assert.equal((await decide(seq, 'dismiss')).status, 200);
+  }
+  const alone = await meetingPost('session', { kind: 'call' });
+  assert.match(alone.instructions, /Say briefly that you're on it/);
+  await meetingPost('end', { call_id: alone.call_id, transcript: [] });
+});
+
+test('the Owner’s yes starts it once, as their own message; no Bot key can give it', { timeout: 10_000 }, async () => {
+  const request = 'Book the big room.';
+  const { seq } = await askedInMeeting(request);
+  for (const headers of [[bearer('stacy')], [bearer('primary')], []]) {
+    for (const what of ['start', 'dismiss']) assert.equal((await decide(seq, what, headers)).status, 401);
+  }
+  assert.equal((await decide(seq, 'start', [undefined, cookie], 'alex')).status, 400);
+  db.exec("UPDATE bots SET paused = 1 WHERE id = 'stacy'");
+  assert.equal((await decide(seq, 'start')).status, 409);
+  db.exec("UPDATE bots SET paused = 0 WHERE id = 'stacy'");
+  // Still waiting after a restart
+  closeInterruptedMeetings();
+  assert.equal(cards(request)[0].body.status, 'pending');
+  assert.equal(hermesRuns(request), 0);
+
+  const twice = await Promise.all([decide(seq, 'start'), decide(seq, 'start')]);
+  assert.deepEqual(twice.map(({ status }) => status).sort(), [200, 409]);
+  await waitFor(() => hermesRuns(request) === 1 && !isBotBusy('stacy'));
+  assert.equal((await decide(seq, 'dismiss')).status, 409);
+  assert.equal(cards(request)[0].body.status, 'started');
+  const own = listRows('stacy').filter(({ body }) => body.type === 'message' && body.text === request);
+  assert.deepEqual(own.map(({ body }) => [body.role, body.from]), [['user', undefined]]);
+  assert.doesNotMatch(JSON.stringify(requests.findLast(({ payload }) => JSON.stringify(payload).includes(request)).payload), /live meeting/);
+
+  const no = await askedInMeeting('Wire the money.');
+  assert.equal((await decide(no.seq, 'dismiss')).status, 200);
+  assert.equal((await decide(no.seq, 'start')).status, 409);
+  assert.equal(hermesRuns('Wire the money.'), 0);
 });
 
 test('the mark outlives a restart and a timeout', { timeout: 5000 }, async () => {

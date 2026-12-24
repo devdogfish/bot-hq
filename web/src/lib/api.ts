@@ -56,6 +56,7 @@ export const api = {
 
   approve: (approvalId: string, decision: ApprovalChoice) => req<{ ok: true }>('POST', `/approvals/${approvalId}`, { decision }),
   answer: (id: string, seq: number, answer: string) => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/answer`, { answer }),
+  startMeetingRequest: (id: string, seq: number) => req<{ row: Row }>('POST', `/bots/${id}/cards/${seq}/start`),
   dismiss: (id: string, seq: number) => req<{ ok: true }>('POST', `/bots/${id}/cards/${seq}/dismiss`),
 
   secureInput: (id: string, input: SecureInputDecision) => req<SecureInputResult>('POST', `/secure-input/${encodeURIComponent(id)}`, input),

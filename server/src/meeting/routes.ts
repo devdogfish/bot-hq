@@ -96,7 +96,7 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   const settings = settingsOf(bot, DEFAULT_VOICE);
   const session = await startXaiSession({
     voice: settings.voice,
-    instructions: () => voiceInstructions(bot.user_id, bot, settings.language),
+    instructions: () => voiceInstructions(bot.user_id, bot, settings.language, kind === 'call'),
   });
   if (!session) return c.json({ error: 'Could not start a meeting session' }, 502);
 

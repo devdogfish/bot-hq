@@ -112,6 +112,36 @@ export function QuestionCard({ row, body }: { row: Row; body: Card<'question'> }
   );
 }
 
+// ---------------- asked for in a meeting ----------------
+
+export function MeetingRequestCard({ row, body }: { row: Row; body: Card<'meeting-request'> }) {
+  const { busy, error, run } = useBusy();
+  const pending = body.status === 'pending';
+  return (
+    <div className={`card approval-card${pending ? '' : ' is-resolved'}`}>
+      <div className="card__head">
+        <div className="card__titles">
+          <div className="card__title">Asked for in a meeting</div>
+          {pending && <div className="card__sub">It starts only when you say so</div>}
+        </div>
+      </div>
+      <div className="card__body">{body.request}</div>
+      {pending ? (
+        <div className="card__actions">
+          <button type="button" className="btn btn--secondary" disabled={!!busy} onClick={() => run('dismiss', () => api.dismiss(row.botId, row.seq))}>Dismiss</button>
+          <button type="button" className="btn btn--primary" disabled={!!busy} onClick={() => run('start', () => api.startMeetingRequest(row.botId, row.seq))}>Do it</button>
+        </div>
+      ) : (
+        <div className={`card__outcome is-${body.status}`}>
+          <Icon name={body.status === 'started' ? 'check' : 'close'} size={12} opacity={0.7} />
+          {body.status === 'started' ? 'Started' : 'Dismissed'}
+        </div>
+      )}
+      {error && <div className="card__error" role="alert">{error}</div>}
+    </div>
+  );
+}
+
 // ---------------- connect ----------------
 
 // ---------------- draft (screen 02) ----------------
@@ -168,6 +198,7 @@ export function CardRow({ row }: { row: Row }) {
   switch (b.card) {
     case 'approval': return <ApprovalCard body={b} />;
     case 'question': return <QuestionCard row={row} body={b} />;
+    case 'meeting-request': return <MeetingRequestCard row={row} body={b} />;
     case 'connect': return <div className="card">App connection unavailable · {b.toolkitName}</div>;
     case 'secure-input': return <SecureInputCard key={b.requestId} body={b} />;
     case 'draft': return <DraftCard body={b} />;

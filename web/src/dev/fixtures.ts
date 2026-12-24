@@ -31,6 +31,7 @@ export function injectFixtures() {
     row('card', { type: 'card', card: 'approval', approvalId: 'fx_appr', title: 'Allow Quinn to send a Slack message?', detail: 'To: @alex\nRe: seat cap question', tool: 'SLACK_SEND_MESSAGE', toolkit: 'slack', args: {}, status: 'pending' }, 56_000),
     row('card', { type: 'card', card: 'approval', approvalId: 'fx_appr2', title: 'Allow Quinn to create a calendar event?', detail: '', tool: 'GOOGLECALENDAR_CREATE_EVENT', toolkit: 'googlecalendar', args: {}, status: 'always' }, 55_000),
     row('card', { type: 'card', card: 'question', question: 'Which posts should go up?', options: ['1. $12/hr remix', '2. One workflow original', '3. Wrong agent remix'], status: 'pending' }, 54_000),
+    row('card', { type: 'card', card: 'meeting-request', request: 'Send Anna the signed contract and ask for a date next week.', callId: 'call_fixture00001', status: 'pending' }, 53_500),
     row('card', { type: 'card', card: 'question', question: 'Which inbox should I watch?', options: ['Work', 'Personal'], status: 'answered', answer: 'Work' }, 53_000),
     row('card', { type: 'card', card: 'secure-input', requestId: 'fx_secure_pending', kind: 'login', site: 'https://www.facebook.com', label: 'Facebook sign-in', reason: 'Sign in to Marketplace for the listing check.', oneTime: false, status: 'pending' }, 52_600),
     row('card', { type: 'card', card: 'secure-input', requestId: 'fx_secure_ready', kind: 'login', site: 'https://www.facebook.com', label: 'Facebook sign-in', reason: '', oneTime: false, status: 'ready' }, 52_400),

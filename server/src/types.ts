@@ -154,6 +154,14 @@ export type CardBody =
       answer?: string;
     }
   | {
+      /** Work asked for in a meeting. No Agent is told of it before the Owner says yes here. */
+      type: 'card';
+      card: 'meeting-request';
+      request: string;
+      callId: string;
+      status: 'pending' | 'started' | 'dismissed';
+    }
+  | {
       type: 'card';
       card: 'connect';
       toolkit: string;
