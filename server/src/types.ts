@@ -192,6 +192,15 @@ export interface VoiceCallRecord {
   tasks?: string[];
 }
 
+/** What a browser needs to join a call with an Agent on LiveKit. */
+export interface CallAccess {
+  id: string;
+  url: string;
+  token: string;
+  /** The Agent's identity in the room. */
+  agent: string;
+}
+
 export interface VoiceOption { id: string; name: string; gender?: string }
 
 export interface VoiceOptions {

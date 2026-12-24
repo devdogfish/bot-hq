@@ -14,6 +14,7 @@ import { assignEngine, draftEngineFor, provisionEngine, removeEngine, stopManage
 import { deleteMemory, listMemories, memoryBot } from './engine-memory.js';
 import { runRoutine, scheduleRoutine, setRoutineEnabled, syncBotRoutines, unscheduleRoutine, validateRoutineSchedule } from './routines.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
+import { callsApi } from './calls.js';
 import { voiceApi } from './voice/index.js';
 import type { AvatarColor, AvatarShape } from './types.js';
 import { parseReaction, SOUND_SETS } from './types.js';
@@ -467,4 +468,5 @@ api.delete('/memories/:id', (c) => {
 
 api.get('/computer', (c) => c.json({ computer: computerState(c.get('user').id) }));
 
+api.route('/calls', callsApi);
 api.route('/voice', voiceApi);
