@@ -1,8 +1,7 @@
-import { Hono, type MiddlewareHandler } from 'hono';
+import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { enqueue, isBotResetting } from './agent/loop.js';
-import { env } from './env.js';
-import { requireUser, type AuthVars } from './lib/auth.js';
+import { requireUser, sameOrigin, type AuthVars } from './lib/auth.js';
 import { getOwnerSecretTarget } from './remote-agent.js';
 import {
   callOwnerSecretEndpoint, currentSecureInputTarget, finishSecureInput, getSecureInput, ownerSecretList,
@@ -13,15 +12,7 @@ import { getBotRow } from './store.js';
 import type { SecureInputResult } from './types.js';
 
 export const secureInputApi = new Hono<AuthVars>();
-const ownerUrl = new URL(env.appUrl);
-const ownerOrigin = ownerUrl.protocol === 'https:' || ownerUrl.protocol === 'http:' &&
-  ['localhost', '127.0.0.1', '[::1]'].includes(ownerUrl.hostname) ? ownerUrl.origin : null;
 const unconfirmed = 'The Agent may have stored this value. Retry with the same values and sharing settings, then revoke it if needed.';
-
-const sameOrigin: MiddlewareHandler<AuthVars> = async (c, next) => {
-  if (!ownerOrigin || c.req.header('origin') !== ownerOrigin) return c.json({ error: 'Origin not allowed.' }, 403);
-  await next();
-};
 
 for (const path of ['/secure-input/*', '/config/bots/:id/owner-secrets', '/config/bots/:id/owner-secrets/*']) {
   secureInputApi.use(path, async (c, next) => {

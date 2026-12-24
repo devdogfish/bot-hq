@@ -73,9 +73,10 @@ before(async () => {
   const quantselfUrl = `http://127.0.0.1:${quantself.address().port}`;
   agentUrl = `${quantselfUrl}/agent`;
 
+  const hqPort = await freePort();
   const hq = spawn(process.execPath, ['server/dist/index.js'], {
     env: {
-      ...process.env, PORT: '0', HQ_HOST: '127.0.0.1', APP_URL: 'http://localhost', SESSION_SECRET: 'call-browser', DEV_LOGIN: '1',
+      ...process.env, PORT: String(hqPort), HQ_HOST: '127.0.0.1', APP_URL: `http://127.0.0.1:${hqPort}`, SESSION_SECRET: 'call-browser', DEV_LOGIN: '1',
       DB_PATH: ':memory:', PRIMARY_BOT_NAME: 'Trevor', PRIMARY_BOT_LABEL: '', ALLOWED_EMAILS: '', HQ_LOCAL_ENGINES: '0',
       BOTHQ_NO_SCHEDULER: '1', HQ_CALLS_URL: quantselfUrl, HQ_CALLS_KEY: HQ_KEY,
     },

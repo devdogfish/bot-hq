@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { AuthVars } from './lib/auth.js';
+import { requireUser, sameOrigin, type AuthVars } from './lib/auth.js';
 import { getBotRow } from './store.js';
 import type { CallAccess } from './types.js';
 
@@ -13,6 +13,9 @@ import type { CallAccess } from './types.js';
  *   HQ_CALLS_KEY   a Quantself API key that may only start and end calls with Agents
  */
 export const callsApi = new Hono<AuthVars>();
+// To the Agent, whoever holds the token is the Owner. So it goes only to the signed-in Owner's browser on this site,
+// never to an Agent's bearer, and never into a log.
+callsApi.use('*', sameOrigin, requireUser);
 
 const TIMEOUT_MS = 10_000;
 const callAccess = z.object({ id: z.string(), url: z.string(), token: z.string(), agent: z.string() });

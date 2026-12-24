@@ -100,3 +100,13 @@ export function isOwnerKey(given: string): boolean {
   const got = Buffer.from(given, 'hex');
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
+
+const ownerUrl = new URL(env.appUrl);
+const ownerOrigin = ownerUrl.protocol === 'https:' || ownerUrl.protocol === 'http:' &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(ownerUrl.hostname) ? ownerUrl.origin : null;
+
+/** Only Bot HQ's own page in a browser: another site or a script without that origin is refused. */
+export const sameOrigin: MiddlewareHandler<AuthVars> = async (c, next) => {
+  if (!ownerOrigin || c.req.header('origin') !== ownerOrigin) return c.json({ error: 'Origin not allowed.' }, 403);
+  await next();
+};
