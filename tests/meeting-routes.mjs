@@ -103,8 +103,8 @@ async function waitFor(condition) {
   assert.ok(condition(), 'Expected the background work to finish');
 }
 
-test('the Atlas Serve target restores the stripped meeting mount', async () => {
-  const runbook = readFileSync(new URL('../docs/atlas-deploy.md', import.meta.url), 'utf8');
+test('the Serve target restores the stripped meeting mount', async () => {
+  const runbook = readFileSync(new URL('../docs/deploy.md', import.meta.url), 'utf8');
   const serve = runbook.match(/^sudo tailscale serve --bg --https=8787 --set-path=(\/api\/meeting) (http:\/\/\S+)$/m);
   assert.ok(serve, 'Expected a meeting mount on the Agent listener');
   const [, mount, target] = serve;

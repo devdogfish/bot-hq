@@ -36,11 +36,9 @@ covers Hermes, VNC, Chrome DevTools, Agent-to-HQ MCP and integration tests.
 For the built app, run `npm run build`, set `APP_URL` to the built app's
 origin, and run `npm start`. With dev login disabled, run
 `bash scripts/sign-in-link.sh you@example.com` on the Bot HQ host to generate a
-one-time sign-in link. `scripts/pack.sh` builds an archive, and
-`scripts/install-on-computer.sh` unpacks it into `HQ_INSTALL_DIR`.
+one-time sign-in link.
 
-The [Atlas runbook](docs/atlas-deploy.md) covers the dedicated VM, release,
-tailnet grants and backup checks.
+[Where it runs and how it is released](docs/deploy.md): Ops releases every push to `main`.
 
 ## How it works
 
