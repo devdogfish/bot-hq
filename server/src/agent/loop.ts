@@ -150,6 +150,8 @@ export async function resetBotQueue(botId: string, job: () => void | Promise<voi
 }
 
 export const isBotBusy = (botId: string) => queues.has(botId);
+/** A turn is running or waiting for any Bot; a restart would cut it off. */
+export const anyBotBusy = () => queues.size > 0;
 export const isBotResetting = (botId: string) => queues.get(botId)?.resetting === true;
 
 export function enqueueBotMessage(fromBotId: string, toBotId: string, text: string, depth: number) {
