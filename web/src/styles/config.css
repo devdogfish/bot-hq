@@ -69,6 +69,7 @@
 
 .cfg-look { display: flex; align-items: center; gap: 16px; }
 .cfg-look__text { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cfg-look__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cfg-look__name { font-size: 17px; font-weight: 500; line-height: 24px; color: var(--color-text-primary); }
 .cfg-picker { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; background: var(--color-bg-chrome); border: 0.5px solid var(--color-border-tertiary); }
 .cfg-picker .shape-grid { width: auto; padding: 0; }

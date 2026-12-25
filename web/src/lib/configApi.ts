@@ -44,6 +44,14 @@ export type BotPatch = Partial<Pick<Bot, 'name' | 'label' | 'description' | 'ins
 export const configApi = {
   settings: (botId: string) => req<BotSettingsBundle>('GET', `/bots/${botId}/settings`),
   updateBot: (botId: string, p: BotPatch) => req<{ bot: Bot }>('PATCH', `/bots/${botId}`, p),
+  /** A JPEG; Telegram gets the same one. */
+  setPhoto: async (botId: string, jpeg: Blob) => {
+    const res = await fetch(`/api/bots/${botId}/photo`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'image/jpeg' }, body: jpeg });
+    const data = (await res.json().catch(() => null)) as { bot?: Bot; error?: string } | null;
+    if (!res.ok || !data?.bot) throw new ApiError(res.status, data?.error ?? res.statusText);
+    return { bot: data.bot };
+  },
+  removePhoto: (botId: string) => req<{ bot: Bot }>('DELETE', `/bots/${botId}/photo`),
   deleteBot: (botId: string) => req<{ ok: true }>('DELETE', `/bots/${botId}`),
   makePrimary: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/primary`),
   fresh: (botId: string) => req<{ ok: true }>('POST', `/bots/${botId}/fresh`),

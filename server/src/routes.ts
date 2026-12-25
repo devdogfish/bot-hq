@@ -6,6 +6,7 @@ import { env } from './env.js';
 import { newId } from './lib/ids.js';
 import { hub } from './lib/hub.js';
 import { createSession, destroySession, isOwnerKey, renewSession, requireUser, signInTailnetOwner, userFromCookieHeader, type AuthVars } from './lib/auth.js';
+import { savePhoto, syncProfile } from './telegram-profile.js';
 import { appendRow, clearConversation, emitBot, getBot, getBotRow, getLive, getRow, listBots, listRoutines, listRows, listTasks, toRoutine, updateRow } from './store.js';
 import { isApprovalChoice } from './agent/hermes-run.js';
 import { enqueue, interrupt, isBotResetting, resetBotQueue, resolveApproval, setBotPaused } from './agent/loop.js';
@@ -198,6 +199,41 @@ api.patch('/bots/:id', async (c) => {
   if (b.kind !== 'room') {
     if (['name', 'label', 'description'].some((k) => p[k] !== undefined)) syncPersona(b.id);
   }
+  if (p.name !== undefined) pushProfile(b.id);
+  emitBot(b.id);
+  return c.json({ bot: getBot(b.id) });
+});
+
+/** Carries an edit made here to Telegram at once, without holding the answer up. */
+const pushProfile = (botId: string) => void syncProfile(botId).then((changed) => { if (changed) emitBot(botId); });
+
+const MAX_PHOTO_BYTES = 5_000_000;
+
+api.get('/bots/:id/photo', (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b?.photo) return c.json({ error: 'not found' }, 404);
+  c.header('Content-Type', 'image/jpeg');
+  c.header('Cache-Control', 'private, max-age=31536000, immutable');
+  return c.body(new Uint8Array(b.photo));
+});
+
+api.put('/bots/:id/photo', async (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  const bytes = Buffer.from(await c.req.arrayBuffer());
+  // Telegram takes JPEG only; the web app converts before it sends.
+  if (bytes.length > MAX_PHOTO_BYTES || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return c.json({ error: 'Send a JPEG of at most 5 MB.' }, 400);
+  savePhoto(b.id, bytes);
+  pushProfile(b.id);
+  emitBot(b.id);
+  return c.json({ bot: getBot(b.id) });
+});
+
+api.delete('/bots/:id/photo', (c) => {
+  const b = ownBot(c.get('user').id, c.req.param('id'));
+  if (!b) return c.json({ error: 'not found' }, 404);
+  savePhoto(b.id, null);
+  pushProfile(b.id);
   emitBot(b.id);
   return c.json({ bot: getBot(b.id) });
 });

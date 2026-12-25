@@ -21,7 +21,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 }
 
 
-export interface RoomMember { id: string; name: string; label: string; avatarShape: string; avatarColor: string }
+export interface RoomMember { id: string; name: string; label: string; avatarShape: string; avatarColor: string; photoUrl: string | null }
 
 export interface OwnerSecretMetadata {
   ref: string;

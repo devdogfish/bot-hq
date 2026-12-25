@@ -210,6 +210,13 @@ addColumn('bots', 'pause_revision', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('bots', 'kind', "TEXT NOT NULL DEFAULT 'agent'");
 addColumn('bots', 'parent_bot_id', 'TEXT REFERENCES bots(id) ON DELETE SET NULL');
 addColumn('bots', 'archived_at', 'INTEGER');
+// A Bot's photo, and what keeps it and the name the same on its Telegram bot (telegram-profile.ts).
+addColumn('bots', 'photo', 'BLOB');
+addColumn('bots', 'photo_hash', 'TEXT');
+addColumn('bots', 'telegram_token', 'TEXT');
+addColumn('bots', 'synced_name', 'TEXT');
+addColumn('bots', 'synced_telegram_photo', 'TEXT');
+addColumn('bots', 'synced_photo_hash', 'TEXT');
 addColumn('routines', 'consecutive_failures', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('routines', 'run_revision', 'INTEGER NOT NULL DEFAULT 0');
 

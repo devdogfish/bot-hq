@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { db, now } from './db.js';
 import { hub } from './lib/hub.js';
 import { requireUser, type AuthVars } from './lib/auth.js';
-import { appendRow } from './store.js';
+import { appendRow, photoUrl } from './store.js';
 import { roomMembers } from './agent/rooms.js';
 
 /** /api/rooms: group chat membership. A room is a bot row with kind='room'. */
@@ -16,8 +16,8 @@ roomsApi.get('/:id/members', (c) => {
   const room = ownRoom(c.get('user').id, c.req.param('id'));
   if (!room) return c.json({ error: 'not found' }, 404);
   const members = roomMembers(room.id).map((m) => {
-    const b = db.prepare('SELECT id, name, label, avatar_shape, avatar_color FROM bots WHERE id=?').get(m.id) as any;
-    return { id: b.id, name: b.name, label: b.label, avatarShape: b.avatar_shape, avatarColor: b.avatar_color };
+    const b = db.prepare('SELECT id, name, label, avatar_shape, avatar_color, photo_hash FROM bots WHERE id=?').get(m.id) as any;
+    return { id: b.id, name: b.name, label: b.label, avatarShape: b.avatar_shape, avatarColor: b.avatar_color, photoUrl: photoUrl(b) };
   });
   return c.json({ members });
 });

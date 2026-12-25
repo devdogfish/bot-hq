@@ -77,6 +77,7 @@ a { color: inherit; }
 
 .bot-avatar { position: relative; display: inline-block; flex-shrink: 0; }
 .bot-avatar svg { pointer-events: none; }
+.bot-avatar__photo { display: block; border-radius: var(--radius-full); object-fit: cover; }
 .bot-avatar__star {
   position: absolute; right: 0; bottom: 0; border-radius: var(--radius-full);
   background: var(--color-bot-yellow); box-shadow: var(--color-bg-tertiary) 0 0 0 0.5px inset;

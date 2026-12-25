@@ -90,6 +90,16 @@ export function BotSettingsModal() {
 type Draft = Pick<Bot, 'name' | 'label' | 'description' | 'instructions' | 'avatarShape' | 'avatarColor' | 'effort' | 'mode' | 'parentBotId'>;
 const draftOf = (b: Bot): Draft => ({ name: b.name, label: b.label, description: b.description, instructions: b.instructions, avatarShape: b.avatarShape, avatarColor: b.avatarColor, effort: b.effort, mode: b.mode, parentBotId: b.parentBotId });
 
+/** The middle square of a picture as a JPEG of at most 640px, the form Telegram takes. */
+async function squareJpeg(file: File): Promise<Blob> {
+  const image = await createImageBitmap(file);
+  const side = Math.min(image.width, image.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = Math.min(side, 640);
+  canvas.getContext('2d')!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not read that picture.'))), 'image/jpeg', 0.92));
+}
+
 function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const bots = useStore((s) => s.bots);
   const archived = useStore((s) => isArchived(bot, s.pendingArchive));
@@ -101,6 +111,8 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ text: string; tone: 'ok' | 'error' } | null>(null);
   useEffect(() => { setDraft(draftOf(bot)); }, [bot.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A rename made in Telegram arrives while this is open.
+  useEffect(() => { setDraft((d) => ({ ...d, name: bot.name })); }, [bot.name]);
 
   const descendants = new Set([bot.id]);
   for (let grew = true; grew;) {
@@ -131,19 +143,39 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
     }
   };
 
+  const changePhoto = async (file: File | null) => {
+    try {
+      const { bot: next } = file ? await configApi.setPhoto(bot.id, await squareJpeg(file)) : await configApi.removePhoto(bot.id);
+      useStore.setState((s) => ({ bots: s.bots.map((b) => (b.id === next.id ? next : b)) }));
+      flash('Saved');
+    } catch (e) {
+      flash((e as Error).message, 'error');
+    }
+  };
+
   return (
     <div className="cfg-page">
       <section className="cfg-section">
         <div className="cfg-look">
-          <BotAvatar shape={draft.avatarShape} color={draft.avatarColor} size={72} />
+          <BotAvatar shape={draft.avatarShape} color={draft.avatarColor} photo={bot.photoUrl} size={72} />
           <div className="cfg-look__text">
             <div className="cfg-look__name">{draft.name || 'New Bot'}</div>
-            <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>
-              {picker ? 'Done' : 'Change look'}
-            </button>
+            <div className="cfg-look__actions">
+              <label className="cfg-btn cfg-btn--secondary">
+                {bot.photoUrl ? 'Change photo' : 'Add photo'}
+                <input type="file" accept="image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void changePhoto(file); }} />
+              </label>
+              {bot.photoUrl ? (
+                <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void changePhoto(null)}>Remove photo</button>
+              ) : (
+                <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>
+                  {picker ? 'Done' : 'Change look'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
-        {picker && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => put('avatarShape', s)} onColor={(c) => put('avatarColor', c)} />}
+        {picker && !bot.photoUrl && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => put('avatarShape', s)} onColor={(c) => put('avatarColor', c)} />}
       </section>
 
       <section className="cfg-section cfg-grid">

@@ -6,6 +6,8 @@ import { Cron } from 'croner';
 
 // ---------- bots ----------
 
+export const photoUrl = (r: { id: string; photo_hash: string | null }) => (r.photo_hash ? `/api/bots/${r.id}/photo?v=${r.photo_hash}` : null);
+
 export function toBot(r: any): Bot {
   const last = db
     .prepare("SELECT body, created_at FROM rows WHERE bot_id=? AND generation=? AND kind IN ('message','card','event') ORDER BY seq DESC LIMIT 1")
@@ -24,6 +26,7 @@ export function toBot(r: any): Bot {
     instructions: r.instructions,
     avatarShape: r.avatar_shape,
     avatarColor: r.avatar_color,
+    photoUrl: photoUrl(r),
     mode: r.mode,
     isPrimary: !!r.is_primary,
     parentBotId: r.parent_bot_id ?? null,

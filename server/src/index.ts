@@ -24,7 +24,9 @@ import { meetingApi } from './meeting/routes.js';
 import { closeInterruptedMeetings } from './voice/index.js';
 import { hooksApi } from './routes-hooks.js';
 import { resumeEventRoutines } from './events.js';
-import { initEngines } from './engine.js';
+import { initEngines, syncPersona } from './engine.js';
+import { emitBot } from './store.js';
+import { syncedBotIds, syncProfile } from './telegram-profile.js';
 import { agentHealthRoutes } from './agent-health.js';
 import { startAgentGatewayMonitor } from './agent-gateway-monitor.js';
 
@@ -77,6 +79,11 @@ if (schedulerEnabled) {
   initProactive(enqueue);
 } else console.log('[bothq] scheduler disabled (BOTHQ_NO_SCHEDULER=1)');
 initEngines();
+// Names and photos changed in Telegram arrive here; edits made here are also pushed at once (routes.ts).
+const syncProfiles = () => {
+  for (const id of syncedBotIds()) void syncProfile(id).then((changed) => { if (changed) { syncPersona(id); emitBot(id); } });
+};
+if (schedulerEnabled) { syncProfiles(); setInterval(syncProfiles, 60_000).unref(); }
 // Recover accepted webhook work even when periodic scheduling is disabled.
 resumeEventRoutines();
 if (schedulerEnabled) startAgentGatewayMonitor();

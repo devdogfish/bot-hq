@@ -20,6 +20,8 @@ export const PICKER_SHAPES: AvatarShape[] = ['blob', 'cloud', 'square', 'sparkle
 interface Props {
   shape: AvatarShape | string;
   color: AvatarColor | string;
+  /** The Bot's picture: shown round, in place of the drawing. */
+  photo?: string | null;
   /** Slot size in px. The drawing overflows the slot by the design's 1.533x ratio. */
   size: number;
   star?: boolean;
@@ -33,7 +35,7 @@ interface Props {
 
 const OVERDRAW = 55.2 / 36;
 
-export function BotAvatar({ shape, color, size, star, ring, className, title, depth }: Props) {
+export function BotAvatar({ shape, color, photo, size, star, ring, className, title, depth }: Props) {
   const lightId = `bot-light-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const def = shapeDef(shape);
   const draw = size * OVERDRAW;
@@ -44,6 +46,7 @@ export function BotAvatar({ shape, color, size, star, ring, className, title, de
   const px = vbw / draw;
   return (
     <span className={`bot-avatar ${className ?? ''}`} style={{ width: size, height: size }} title={title} role="img" aria-label={title}>
+      {photo ? <img className="bot-avatar__photo" src={photo} alt="" width={size} height={size} /> : (
       <svg width={draw} height={draw} viewBox={def.viewBox} style={{ position: 'absolute', left: -off, top: -off, overflow: 'visible' }} aria-hidden>
         {ring && <path d={def.outline} fill="#1C1C1C3D" stroke="#1C1C1C3D" strokeWidth={px * 2 * 3.4} strokeLinejoin="round" />}
         {ring && <path d={def.outline} fill="#FFFFFF" stroke="#FFFFFF" strokeWidth={px * 2 * 2.4} strokeLinejoin="round" />}
@@ -63,6 +66,7 @@ export function BotAvatar({ shape, color, size, star, ring, className, title, de
           </>
         )}
       </svg>
+      )}
       {star && (
         <span className="bot-avatar__star" style={{ width: size * 0.2667, height: size * 0.2667 }}>
           <Icon name="star" size={size * 0.1333} color="#FFFFFF" />
@@ -72,6 +76,6 @@ export function BotAvatar({ shape, color, size, star, ring, className, title, de
   );
 }
 
-export function BotAvatarFor({ bot, size, star, className, depth }: { bot: Pick<Bot, 'avatarShape' | 'avatarColor' | 'name'> & { isPrimary?: boolean }; size: number; star?: boolean; className?: string; depth?: boolean }) {
-  return <BotAvatar shape={bot.avatarShape} color={bot.avatarColor} size={size} star={star} className={className} title={bot.name} depth={depth} />;
+export function BotAvatarFor({ bot, size, star, className, depth }: { bot: Pick<Bot, 'avatarShape' | 'avatarColor' | 'name'> & { photoUrl?: string | null } & { isPrimary?: boolean }; size: number; star?: boolean; className?: string; depth?: boolean }) {
+  return <BotAvatar shape={bot.avatarShape} color={bot.avatarColor} photo={bot.photoUrl} size={size} star={star} className={className} title={bot.name} depth={depth} />;
 }

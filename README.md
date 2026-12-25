@@ -52,6 +52,10 @@ flowchart LR
   Hermes -->|authenticated HQ MCP| HQ
 ```
 
+A Bot's name and photo are the same in Bot HQ and on its Telegram bot: change
+either side and the other follows within a minute (`server/src/telegram-profile.ts`).
+Quantself's Bot installer gives Bot HQ the bot's token.
+
 Hermes owns the Agent's persona, memory and model sign-in. Bot HQ owns chat,
 routines, tasks and the delivery Library. Configure `XAI_API_KEY` for xAI
 voice and X research. See [Architecture](docs/ARCHITECTURE.md) for the pieces.

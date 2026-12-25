@@ -20,6 +20,8 @@ export interface Bot {
   instructions: string;
   avatarShape: AvatarShape;
   avatarColor: AvatarColor;
+  /** The Bot's picture, shown instead of the drawn avatar; the same one its Telegram bot has. */
+  photoUrl: string | null;
   mode: 'personal' | 'teammate';
   isPrimary: boolean;
   parentBotId: string | null;
