@@ -8,6 +8,8 @@ name: bot-hq
 services:
   bot-hq:
     image: ${OPS_IMAGE_SERVER}
+    # Node as the first process ignores the signal to stop, and every release would wait for that.
+    init: true
     restart: unless-stopped
     network_mode: container:bot-hq-ts-1
     mem_limit: 1536m
