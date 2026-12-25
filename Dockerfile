@@ -1,10 +1,11 @@
-# The image Ops releases (ops.toml). Two @quantself packages come from a tailnet-only host, so the builder must reach it.
+# The image Ops releases (ops.toml).
 
 FROM node:24-bookworm AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/
+COPY vendor vendor
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run typecheck && npm run build && npm prune --omit=dev --no-audit --no-fund

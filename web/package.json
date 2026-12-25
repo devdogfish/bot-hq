@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "@novnc/novnc": "^1.7.0",
-    "@quantself/agent-screen": "https://qs.girke.dev/api/packages/agent-screen-0.6.3.tgz",
-    "@quantself/chat-motion": "https://qs.girke.dev/api/packages/chat-motion-0.1.0.tgz",
+    "@quantself/agent-screen": "file:../vendor/agent-screen-0.6.3.tgz",
+    "@quantself/chat-motion": "file:../vendor/chat-motion-0.1.0.tgz",
     "livekit-client": "2.26.3",
     "lucide-react": "1.61.0",
     "react": "^18.3.1",
