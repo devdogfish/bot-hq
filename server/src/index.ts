@@ -15,7 +15,7 @@ import { initSubagents } from './agent/subagents.js';
 import { initRooms } from './agent/rooms.js';
 import { checkinsApi } from './routes-proactive.js';
 import { roomsApi } from './routes-rooms.js';
-import { enqueue, expireStaleApprovals } from './agent/loop.js';
+import { anyBotBusy, enqueue, expireStaleApprovals } from './agent/loop.js';
 import { desSelfTest } from '@quantself/agent-screen/desktop/relay';
 import { configApi } from './routes-config.js';
 import { secureInputApi } from './routes-secure-input.js';
@@ -38,7 +38,8 @@ closeInterruptedMeetings();
 const app = new Hono();
 // holdsMeetingWork: work asked for in a meeting waits for the Owner's yes (voice/index.ts, handOff). Quantself lets an Agent send
 // without approval only while it reads this here (Quantself #2204).
-app.get('/api/health', (c) => c.json({ ok: true, engine: 'hermes', holdsMeetingWork: true }));
+// revision: the commit Ops built this from (ops.toml); null outside a release. busy: a release waits (deploy/ops/quiet.mjs).
+app.get('/api/health', (c) => c.json({ ok: true, engine: 'hermes', holdsMeetingWork: true, revision: process.env.OPS_REVISION || null, busy: anyBotBusy() }));
 app.route('/api/agent-health', agentHealthRoutes(env.agentHealthTargets));
 // The app's tools for the agent engines (MCP).
 app.route('/mcp', mcpApi);

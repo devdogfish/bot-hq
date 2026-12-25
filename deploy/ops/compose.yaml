@@ -1,0 +1,57 @@
+# Bot HQ as Ops releases it (ops.toml, devdogfish/ops#51). Not used before the cutover.
+#
+# The server lives in the network of Bot HQ's own Tailscale node, so it reaches each Agent's gateway and screen as
+# itself. That node and the front that answers for it are not part of this file: a release never touches them.
+# If the node's container is ever recreated, the server has to be recreated too.
+name: bot-hq
+
+services:
+  bot-hq:
+    image: ${OPS_IMAGE_SERVER}
+    restart: unless-stopped
+    network_mode: container:bot-hq-ts-1
+    mem_limit: 1536m
+    environment:
+      HQ_HOST: 127.0.0.1
+      PORT: "18787"
+      DEV_LOGIN: "0"
+      HQ_LOCAL_ENGINES: "0"
+      HQ_DATA_DIR: /var/lib/bot-hq/data
+      EXPECTED_REVISION: ${OPS_REVISION}
+      SESSION_SECRET: ${SESSION_SECRET}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS}
+      APP_URL: ${APP_URL}
+      MCP_BASE_URL: ${MCP_BASE_URL}
+      BOTHQ_TEAM_NAME: ${BOTHQ_TEAM_NAME}
+      HQ_AGENT_HEALTH_TARGETS: ${HQ_AGENT_HEALTH_TARGETS}
+      HQ_CALLS_KEY: ${HQ_CALLS_KEY}
+      HQ_CALLS_URL: ${HQ_CALLS_URL}
+      HQ_DRAFT_GATEWAYS: ${HQ_DRAFT_GATEWAYS}
+      HQ_MESSAGES_DIGEST_KEY: ${HQ_MESSAGES_DIGEST_KEY}
+      HQ_MESSAGES_DIGEST_URL: ${HQ_MESSAGES_DIGEST_URL}
+      HQ_MUSE_QUANTSELF_KEY: ${HQ_MUSE_QUANTSELF_KEY}
+      HQ_MUSE_QUANTSELF_ORIGIN: ${HQ_MUSE_QUANTSELF_ORIGIN}
+      HQ_TAILSCALE_OWNER_EMAIL: ${HQ_TAILSCALE_OWNER_EMAIL}
+      HQ_TAILSCALE_OWNER_LOGIN: ${HQ_TAILSCALE_OWNER_LOGIN}
+      XAI_API_KEY: ${XAI_API_KEY}
+    volumes:
+      - ./data:/var/lib/bot-hq/data
+    healthcheck:
+      # Healthy only when the answer names the released commit.
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:18787/api/health').then(r => r.json()).then(h => process.exit(h.ok && h.revision === process.env.EXPECTED_REVISION ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  migrate:
+    # Runs only single commands: the restore point. It has the data and nothing else.
+    image: ${OPS_IMAGE_SERVER}
+    profiles: [once]
+    restart: "no"
+    network_mode: none
+    environment:
+      HQ_DATA_DIR: /var/lib/bot-hq/data
+    command: ["true"]
+    volumes:
+      - ./data:/var/lib/bot-hq/data

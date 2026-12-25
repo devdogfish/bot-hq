@@ -1,0 +1,36 @@
+# How Ops ships Bot HQ (devdogfish/ops, docs/decisions/app-kinds-and-deploy-file.md). Not used before the cutover
+# (devdogfish/ops#51). The app's one grant: `network:container:bot-hq-ts-1`. Bot HQ's Tailscale node and the front that
+# answers for it run beside the app in a project Ops never touches, so no release can change them or needs root.
+# No domain goes in the registry, and the app publishes no port: its health is the container's own check.
+
+[app.bot-hq]
+method = "home-images"
+smoke = "deploy/ops/smoke.sh"
+
+[app.bot-hq.build]
+targets = ["server"]
+
+[app.bot-hq.switch]
+strategy = "in-place"
+compose = "deploy/ops/compose.yaml"
+# SQLite, routines and Agent connections exist once. `before` runs in it.
+singletons = ["bot-hq"]
+# Waits until no call and no Bot turn is running.
+before = "node deploy/ops/quiet.mjs"
+
+# The server changes its own SQLite database when it starts; there is no separate migration. Declaring one is what
+# makes Ops take a restore point before every switch.
+[app.bot-hq.migrate]
+command = "true"
+restore_point = "node deploy/ops/restore-point.mjs"
+
+[app.bot-hq.env]
+# Everything the live app has set: a missing one would break sign-in, calls or the Agents without a word.
+# SESSION_SECRET signs the Agents' MCP credentials, so it is brought over, never generated. An empty ALLOWED_EMAILS
+# would let anyone who reaches the app sign in.
+required = [
+  "ALLOWED_EMAILS", "APP_URL", "BOTHQ_TEAM_NAME", "HQ_AGENT_HEALTH_TARGETS", "HQ_CALLS_KEY", "HQ_CALLS_URL",
+  "HQ_DRAFT_GATEWAYS", "HQ_MESSAGES_DIGEST_KEY", "HQ_MESSAGES_DIGEST_URL", "HQ_MUSE_QUANTSELF_KEY",
+  "HQ_MUSE_QUANTSELF_ORIGIN", "HQ_TAILSCALE_OWNER_EMAIL", "HQ_TAILSCALE_OWNER_LOGIN", "MCP_BASE_URL", "SESSION_SECRET",
+  "XAI_API_KEY",
+]
