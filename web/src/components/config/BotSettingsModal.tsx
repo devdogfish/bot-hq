@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AvatarColor, AvatarShape, Bot, Memory, Routine, Skill } from '@shared/types';
-import { BotAvatar, BotAvatarFor, PICKER_SHAPES } from '../../avatar/BotAvatar';
+import { BotAvatar, BotAvatarFor, PICKER_SHAPES, shapeDef } from '../../avatar/BotAvatar';
 import { COLOR_ORDER, botVars, palette } from '../../lib/colors';
 import { configApi, type BotSettingsBundle } from '../../lib/configApi';
 import { useConfigUI, useVersion, type BotSettingsTab } from '../../configStore';
@@ -100,6 +100,27 @@ async function squareJpeg(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not read that picture.'))), 'image/jpeg', 0.92));
 }
 
+/** A drawn look as a picture, for a Bot that has a photo: picking a look replaces it, here and on Telegram. */
+function lookJpeg(shape: AvatarShape, color: AvatarColor): Promise<Blob> {
+  const def = shapeDef(shape);
+  const [x, y, width, height] = def.viewBox.split(/\s+/).map(Number);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 640;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#12161d';
+  ctx.fillRect(0, 0, 640, 640);
+  // The viewBox has room around the drawing: at this scale the shape itself spans 80% of the picture.
+  const scale = (640 * 0.8 * 55.2) / 36 / width;
+  ctx.translate(320, 320);
+  ctx.scale(scale, scale);
+  ctx.translate(-(x + width / 2), -(y + height / 2));
+  ctx.fillStyle = '#ffffff';
+  ctx.fill(new Path2D(def.outline));
+  ctx.fillStyle = palette(color).fill;
+  ctx.fill(new Path2D(def.d), 'evenodd');
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Could not draw that look.'))), 'image/jpeg', 0.92));
+}
+
 function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const bots = useStore((s) => s.bots);
   const archived = useStore((s) => isArchived(bot, s.pendingArchive));
@@ -153,6 +174,23 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
     }
   };
 
+  // Picks are sent one after another, so the last one is the one that stays.
+  const picks = useRef(Promise.resolve());
+  const pickLook = (avatarShape: AvatarShape, avatarColor: AvatarColor) => {
+    setDraft((d) => ({ ...d, avatarShape, avatarColor }));
+    if (!bot.photoUrl) return;
+    picks.current = picks.current.then(async () => {
+      try {
+        await configApi.updateBot(bot.id, { avatarShape, avatarColor });
+        const { bot: next } = await configApi.setPhoto(bot.id, await lookJpeg(avatarShape, avatarColor));
+        useStore.setState((s) => ({ bots: s.bots.map((b) => (b.id === next.id ? next : b)) }));
+        flash('Saved');
+      } catch (e) {
+        flash((e as Error).message, 'error');
+      }
+    });
+  };
+
   return (
     <div className="cfg-page">
       <section className="cfg-section">
@@ -165,17 +203,14 @@ function GeneralTab({ bot, onClose }: { bot: Bot; onClose: () => void }) {
                 {bot.photoUrl ? 'Change photo' : 'Add photo'}
                 <input type="file" accept="image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void changePhoto(file); }} />
               </label>
-              {bot.photoUrl ? (
-                <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void changePhoto(null)}>Remove photo</button>
-              ) : (
-                <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>
-                  {picker ? 'Done' : 'Change look'}
-                </button>
-              )}
+              {bot.photoUrl && <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => void changePhoto(null)}>Remove photo</button>}
+              <button type="button" className="cfg-btn cfg-btn--secondary" onClick={() => setPicker(!picker)} aria-expanded={picker}>
+                {picker ? 'Done' : 'Change look'}
+              </button>
             </div>
           </div>
         </div>
-        {picker && !bot.photoUrl && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => put('avatarShape', s)} onColor={(c) => put('avatarColor', c)} />}
+        {picker && <LookPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => pickLook(s, draft.avatarColor)} onColor={(c) => pickLook(draft.avatarShape, c)} />}
       </section>
 
       <section className="cfg-section cfg-grid">
