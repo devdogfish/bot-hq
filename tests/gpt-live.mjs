@@ -78,7 +78,13 @@ test('a call speaks with it, a meeting with guests keeps the voice that can be s
   assert.deepEqual([call.provider, call.model, call.voice], ['gpt-live', 'gpt-live-1.1', 'stone']);
   assert.equal(call.ws_url, `ws://127.0.0.1:${hqPort}/api/meeting/live/sessions`);
   assert.doesNotMatch(JSON.stringify(call), /test-openai-key/);
+  assert.equal(call.ears, undefined);
+  const { body: held } = await agent('session', { kind: 'meeting', silent: true });
+  assert.deepEqual([held.provider, held.ears.client_secret, held.ears.ws_url.split('?')[0]], ['gpt-live', 'xai-secret', 'wss://api.x.ai/v1/realtime']);
+  assert.equal((await agent('secret', { call_id: held.call_id, ears: true })).body.client_secret, 'xai-secret');
+  assert.notEqual((await agent('secret', { call_id: held.call_id })).body.client_secret, 'xai-secret');
   const { body: meeting } = await agent('session', { kind: 'meeting' });
+  assert.equal(meeting.ears, undefined);
   assert.deepEqual([meeting.provider, meeting.voice, meeting.client_secret], ['xai', 'atlas', 'xai-secret']);
   // The setting changes while the call runs: its next secret is still for the voice it has.
   await choose({ voiceProvider: 'xai' });

@@ -17,7 +17,7 @@ export interface VoiceProvider {
   defaultVoice: string;
   /** The first is the default. */
   models: string[];
-  /** Whether it can stay silent until it is asked, as a booked meeting with guests needs. */
+  /** Whether it stays silent by itself until it is asked, as a booked meeting with guests needs. Without that the Agent's call service has to keep it silent. */
   meetings: boolean;
   listVoices(): Promise<VoiceOption[]>;
   secret(): Promise<VoiceSecret | null>;
@@ -34,7 +34,7 @@ interface VoiceColumns { voice?: string; voice_provider?: string; voice_model?: 
 type Saved = Partial<Record<string, { voice: string; model: string | null }>>;
 const savedOf = (bot: VoiceColumns): Saved => JSON.parse(bot.voice_saved || '{}');
 
-/** The voice a Bot speaks with: its own choice, or in a meeting the one it has at a provider that can do meetings. */
+/** The voice a Bot speaks with: its own choice, or with `meeting` the one it has at a provider that can do meetings by itself. */
 export function voiceOf(bot: VoiceColumns, meeting = false): { provider: VoiceProvider; voice: string; model: string } {
   const chosen = providerOf(bot.voice_provider) ?? PROVIDERS[0];
   const provider = meeting && !chosen.meetings ? PROVIDERS.find((p) => p.meetings)! : chosen;

@@ -8,7 +8,7 @@ import { beginCall, finishMeeting, handOff, ownCall, voiceInstructions } from '.
 import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
 import { waitLanded } from './landed.js';
-import { providerOf, voiceOf } from '../voice/providers.js';
+import { PROVIDERS, providerOf, voiceOf } from '../voice/providers.js';
 
 interface MeetingBot {
   id: string;
@@ -26,7 +26,10 @@ interface MeetingBot {
   voice_speed?: number;
 }
 
+/** Writes down what is said in a meeting for a voice that must not hear it. */
+const EARS = PROVIDERS.find((p) => p.meetings)!;
 const callRequest = z.object({ call_id: z.string().regex(/^call_[\w-]{12}$/) });
+const secretRequest = callRequest.extend({ ears: z.boolean().optional() });
 const turn = z.object({
   speaker: z.string().trim().min(1).max(256),
   text: z.string().max(16_000),
@@ -96,10 +99,15 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   const kind = (c.get('body') as { kind?: unknown } | null)?.kind === 'call' ? 'call' : undefined;
   const bot = c.get('bot');
   if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: 'Bot unavailable' }, 409);
-  const { provider, voice, model } = voiceOf(bot, kind !== 'call');
-  if (!provider.available) return c.json({ error: provider.unavailableMessage }, 503);
-  const secret = await provider.secret();
-  if (!secret) return c.json({ error: 'Could not start a meeting session' }, 502);
+  // `silent`: the Agent's call service keeps any voice silent until it is asked. A voice that would speak by itself then hears
+  // nothing of the meeting, so it needs ears beside it: a voice that only writes down what the Owner says.
+  const silent = (c.get('body') as { silent?: unknown } | null)?.silent === true;
+  const { provider, voice, model } = voiceOf(bot, kind !== 'call' && !silent);
+  const ears = kind !== 'call' && !provider.meetings ? EARS : undefined;
+  const missing = [provider, ears].find((p) => p && !p.available);
+  if (missing) return c.json({ error: missing.unavailableMessage }, 503);
+  const [secret, earsSecret] = await Promise.all([provider.secret(), ears?.secret()]);
+  if (!secret || (ears && !earsSecret)) return c.json({ error: 'Could not start a meeting session' }, 502);
 
   // In particular, /mcp/primary can be rebound while the secret is being minted.
   if (!authenticatedAs(bot.id, c.req.header('authorization'))) return c.json({ error: 'unauthenticated' }, 401);
@@ -118,19 +126,20 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
     instructions: voiceInstructions(bot.user_id, bot, settingsOf(bot).language, kind === 'call'),
     tools: MEETING_TOOLS,
     sample_rate: SAMPLE_RATE,
+    ...(ears && earsSecret && { ears: { client_secret: earsSecret.clientSecret, ws_url: ears.websocketUrl(ears.models[0]), model: ears.models[0] } }),
   }, 200, { 'Cache-Control': 'no-store' });
 });
 
 // A secret opens a voice connection for 5 minutes only. A call whose connection drops later asks here for a new one:
 // asking /session again would open a second call in the Bot's chat.
 meetingApi.post('/secret', ...meetingRequest(2 * 1024, 12), async (c) => {
-  const request = callRequest.safeParse(c.get('body'));
+  const request = secretRequest.safeParse(c.get('body'));
   if (!request.success) return c.json({ error: 'Invalid secret request' }, 400);
   const bot = c.get('bot');
   const call = meetingCall(bot, request.data.call_id);
   if (!call) return c.json({ error: 'Call not found' }, 404);
   if (bot.archived_at != null) return c.json({ error: 'Bot unavailable' }, 409);
-  const secret = await providerOf(call.provider)!.secret();
+  const secret = await (request.data.ears ? EARS : providerOf(call.provider)!).secret();
   if (!secret) return c.json({ error: 'Could not get a voice secret' }, 502);
   // The call can end, and /mcp/primary can be rebound, while the secret is being minted.
   if (!authenticatedAs(bot.id, c.req.header('authorization'))) return c.json({ error: 'unauthenticated' }, 401);
