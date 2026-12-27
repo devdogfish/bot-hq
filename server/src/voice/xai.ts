@@ -1,14 +1,9 @@
 import { env } from '../env.js';
 import type { VoiceOption } from '../types.js';
-import { MEETING_TOOLS } from './tools.js';
+import type { VoiceProvider } from './providers.js';
 
 export const XAI = 'https://api.x.ai/v1';
-export const DEFAULT_VOICE = 'luna';
 
-interface SessionSettings {
-  voice: string;
-  instructions: () => string;
-}
 const VOICE_MODEL = process.env.XAI_VOICE_MODEL ?? 'grok-voice-latest';
 const STT_MODEL = process.env.XAI_STT_MODEL ?? 'grok-voice-transcribe-2.0';
 const SAMPLE_RATE = 24000;
@@ -39,7 +34,7 @@ async function listVoices(): Promise<VoiceOption[]> {
 }
 
 /** A secret that opens one realtime connection to xAI in the next 5 minutes. A connection that is open outlives it. */
-export async function mintXaiSecret() {
+async function secret() {
   const r = await fetch(`${XAI}/realtime/client_secrets`, {
     method: 'POST',
     redirect: 'error',
@@ -51,31 +46,25 @@ export async function mintXaiSecret() {
     console.warn('[voice] client secret mint failed', r?.status ?? 'network error');
     return null;
   }
-  const secret = await r.json().catch(() => null) as { value?: string; expires_at: number } | null;
+  const minted = await r.json().catch(() => null) as { value?: string; expires_at: number } | null;
   const now = Math.floor(Date.now() / 1000);
-  if (typeof secret?.value !== 'string' || !secret.value || secret.value === env.xaiKey ||
-      !Number.isInteger(secret.expires_at) || secret.expires_at <= now || secret.expires_at > now + 360) return null;
-  return { clientSecret: secret.value, expiresAt: secret.expires_at };
+  if (typeof minted?.value !== 'string' || !minted.value || minted.value === env.xaiKey ||
+      !Number.isInteger(minted.expires_at) || minted.expires_at <= now || minted.expires_at > now + 360) return null;
+  return { clientSecret: minted.value, expiresAt: minted.expires_at };
 }
 
-export async function startXaiSession(s: SessionSettings) {
-  const secret = await mintXaiSecret();
-  if (!secret) return null;
-  return {
-    clientSecret: secret.clientSecret,
-    model: VOICE_MODEL,
-    websocketUrl: `wss://api.x.ai/v1/realtime?model=${encodeURIComponent(VOICE_MODEL)}`,
-    sampleRate: SAMPLE_RATE,
-    instructions: s.instructions(),
-    voice: s.voice,
-    tools: MEETING_TOOLS,
-  };
-}
-
+/** Also what dictation runs on, whatever voice the Bots have. */
 export const xaiProvider = {
+  id: 'xai',
+  name: 'xAI',
   get available() { return !!env.xaiKey; },
   unavailableMessage: 'Set XAI_API_KEY to use voice.',
+  defaultVoice: 'luna',
+  models: [VOICE_MODEL],
+  meetings: true,
   listVoices,
+  secret,
+  websocketUrl: (model: string) => `wss://api.x.ai/v1/realtime?model=${encodeURIComponent(model)}`,
   async preview({ voice, language, text, speed }: { voice: string; language: string; text: string; speed: number }) {
     const r = await fetch(`${XAI}/tts`, {
       method: 'POST',
@@ -102,4 +91,4 @@ export const xaiProvider = {
     const j = (await r.json()) as { text?: string };
     return (j.text ?? '').trim();
   },
-};
+} satisfies VoiceProvider & Record<string, unknown>;

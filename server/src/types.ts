@@ -33,7 +33,9 @@ export interface Bot {
   kind?: 'agent' | 'room' | 'muse';
   pinned: boolean;
   effort: 'low' | 'medium' | 'high' | 'xhigh';
-  /** Voice chat settings: voice ID, speed multiplier, BCP-47 language or 'auto'. */
+  /** Voice chat settings: whose voice, its ID and model there, speed multiplier, BCP-47 language or 'auto'. */
+  voiceProvider: VoiceProviderId;
+  voiceModel: string;
   voice: string;
   voiceSpeed: number;
   voiceLanguage: string;
@@ -215,8 +217,20 @@ export interface CallAccess {
 
 export interface VoiceOption { id: string; name: string; gender?: string }
 
-export interface VoiceOptions {
+export type VoiceProviderId = 'xai' | 'gpt-live';
+
+export interface VoiceProviderOptions {
+  id: VoiceProviderId;
+  name: string;
+  /** False without a key on the server. */
+  available: boolean;
+  models: string[];
   voices: VoiceOption[];
+  previews: boolean;
+}
+
+export interface VoiceOptions {
+  providers: VoiceProviderOptions[];
   languages: { code: string; name: string }[];
   speeds: number[];
 }

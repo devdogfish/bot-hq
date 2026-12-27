@@ -8,7 +8,7 @@ import { beginCall, finishMeeting, handOff, ownCall, voiceInstructions } from '.
 import { settingsOf } from '../voice/settings.js';
 import { MEETING_BRIDGE_TOOLS, MEETING_TOOLS } from '../voice/tools.js';
 import { waitLanded } from './landed.js';
-import { DEFAULT_VOICE, mintXaiSecret, startXaiSession, xaiProvider } from '../voice/xai.js';
+import { providerOf, voiceOf } from '../voice/providers.js';
 
 interface MeetingBot {
   id: string;
@@ -19,6 +19,9 @@ interface MeetingBot {
   paused: boolean;
   archived_at: number | null;
   voice?: string;
+  voice_provider?: string;
+  voice_model?: string | null;
+  voice_saved?: string;
   voice_language?: string;
   voice_speed?: number;
 }
@@ -35,6 +38,8 @@ const toolRequest = callRequest.extend({
   /** The caller vouches that the Owner asked for it. */
   host: z.boolean().optional(),
 });
+/** Of the sound both ways, at every provider. */
+const SAMPLE_RATE = 24_000;
 const GUEST_HANDOFF_REFUSED = 'Not handed off: only the meeting host can give you work. Tell the speaker kindly that the host can ask you for it. Do not retry.';
 const endRequest = callRequest.extend({ transcript: z.array(turn).max(10_000) });
 
@@ -91,14 +96,10 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   const kind = (c.get('body') as { kind?: unknown } | null)?.kind === 'call' ? 'call' : undefined;
   const bot = c.get('bot');
   if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: 'Bot unavailable' }, 409);
-  if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
-
-  const settings = settingsOf(bot, DEFAULT_VOICE);
-  const session = await startXaiSession({
-    voice: settings.voice,
-    instructions: () => voiceInstructions(bot.user_id, bot, settings.language, kind === 'call'),
-  });
-  if (!session) return c.json({ error: 'Could not start a meeting session' }, 502);
+  const { provider, voice, model } = voiceOf(bot, kind !== 'call');
+  if (!provider.available) return c.json({ error: provider.unavailableMessage }, 503);
+  const secret = await provider.secret();
+  if (!secret) return c.json({ error: 'Could not start a meeting session' }, 502);
 
   // In particular, /mcp/primary can be rebound while the secret is being minted.
   if (!authenticatedAs(bot.id, c.req.header('authorization'))) return c.json({ error: 'unauthenticated' }, 401);
@@ -108,15 +109,15 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
   }
 
   return c.json({
-    call_id: beginCall(current, kind),
-    provider: 'xai',
-    client_secret: session.clientSecret,
-    ws_url: session.websocketUrl,
-    model: session.model,
-    voice: session.voice,
-    instructions: session.instructions,
-    tools: session.tools,
-    sample_rate: session.sampleRate,
+    call_id: beginCall(current, provider.id, kind),
+    provider: provider.id,
+    client_secret: secret.clientSecret,
+    ws_url: provider.websocketUrl(model),
+    model,
+    voice,
+    instructions: voiceInstructions(bot.user_id, bot, settingsOf(bot).language, kind === 'call'),
+    tools: MEETING_TOOLS,
+    sample_rate: SAMPLE_RATE,
   }, 200, { 'Cache-Control': 'no-store' });
 });
 
@@ -129,8 +130,7 @@ meetingApi.post('/secret', ...meetingRequest(2 * 1024, 12), async (c) => {
   const call = meetingCall(bot, request.data.call_id);
   if (!call) return c.json({ error: 'Call not found' }, 404);
   if (bot.archived_at != null) return c.json({ error: 'Bot unavailable' }, 409);
-  if (!xaiProvider.available) return c.json({ error: xaiProvider.unavailableMessage }, 503);
-  const secret = await mintXaiSecret();
+  const secret = await providerOf(call.provider)!.secret();
   if (!secret) return c.json({ error: 'Could not get a voice secret' }, 502);
   // The call can end, and /mcp/primary can be rebound, while the secret is being minted.
   if (!authenticatedAs(bot.id, c.req.header('authorization'))) return c.json({ error: 'unauthenticated' }, 401);

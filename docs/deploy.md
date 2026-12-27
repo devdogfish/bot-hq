@@ -29,6 +29,8 @@ A routine prompt that contains `{{messages-digest}}` gets the Owner's daily Mess
 
 The call button asks Quantself for a LiveKit room (Quantself ADR 0173). Set `HQ_CALLS_URL` to the Quantself origin and `HQ_CALLS_KEY` to a Quantself key whose only permission is `agent-calls:write`. Only the Owner can make one, in Quantself's Settings: to an Agent, whoever starts a call with it is the Owner. The Owner's browser talks to the LiveKit server itself; Bot HQ's server never does. Without the two settings the button answers "Calls are not set up."
 
+A Bot speaks with xAI (`XAI_API_KEY`) or, chosen in its voice settings, with GPT-Live. That needs `HQ_GPT_LIVE_KEY`: a project key of a paid OpenAI account whose permissions include Live sessions. The Agents reach GPT-Live through this server (`/api/meeting/live/sessions` on their listener) and never see the key.
+
 ## Monitor Agent gateways
 
 `HQ_AGENT_HEALTH_TARGETS` holds comma-separated `name=tailnet-ipv4` entries; only addresses in `100.64.0.0/10`, asked on port

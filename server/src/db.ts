@@ -167,11 +167,10 @@ addColumn('users', 'sound_set', "TEXT NOT NULL DEFAULT 'hollow_bubble'");
 db.prepare("UPDATE users SET sound_set='hollow_bubble' WHERE sound_set NOT IN ('hollow_bubble','none')").run();
 addColumn('bots', 'voice_speed', 'REAL NOT NULL DEFAULT 1');
 addColumn('bots', 'voice_language', "TEXT NOT NULL DEFAULT 'auto'");
-// A retired voice provider: Bots that used it fall back to the xAI default voice, then the provider column goes.
-if ((db.prepare('PRAGMA table_info(bots)').all() as { name: string }[]).some((c) => c.name === 'voice_provider')) {
-  db.exec("UPDATE bots SET voice='luna' WHERE voice_provider<>'xai'");
-  db.exec('ALTER TABLE bots DROP COLUMN voice_provider');
-}
+// `voice` is the voice at voice_provider; voice_model null is that provider's default. voice_saved keeps what the Bot had at the others.
+addColumn('bots', 'voice_provider', "TEXT NOT NULL DEFAULT 'xai'");
+addColumn('bots', 'voice_model', 'TEXT');
+addColumn('bots', 'voice_saved', "TEXT NOT NULL DEFAULT '{}'");
 // Hermes engine: per-bot model choice, which engine runs the bot ('primary' = the existing agent,
 // 'managed' = a gateway we start), and the managed gateway's port.
 addColumn('bots', 'model', 'TEXT');

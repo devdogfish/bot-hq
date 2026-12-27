@@ -34,3 +34,5 @@ required = [
   "HQ_MUSE_QUANTSELF_ORIGIN", "HQ_TAILSCALE_OWNER_EMAIL", "HQ_TAILSCALE_OWNER_LOGIN", "MCP_BASE_URL", "SESSION_SECRET",
   "XAI_API_KEY",
 ]
+# Only for Bots that speak with GPT-Live. Without it that choice is greyed out.
+optional = ["HQ_GPT_LIVE_KEY"]

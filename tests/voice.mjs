@@ -33,7 +33,9 @@ const send = (path, body) => app.request(`/api/voice${path}`, {
 
 test('voices are listed and previewed as mp3', async () => {
   const options = await (await app.request('/api/voice/options', { headers: { cookie: 'bothq_session=browser' } })).json();
-  assert.deepEqual(options.voices, [{ id: 'luna', name: 'Luna' }]);
+  const [xai, live] = options.providers;
+  assert.deepEqual([xai.id, xai.available, xai.previews, xai.voices], ['xai', true, true, [{ id: 'luna', name: 'Luna' }]]);
+  assert.deepEqual([live.id, live.available, live.voices], ['gpt-live', false, []]);
   const sample = await send('/preview', { botId: 'mine' });
   assert.equal(sample.headers.get('Content-Type'), 'audio/mpeg');
   assert.equal(await sample.text(), 'mp3');
@@ -52,4 +54,10 @@ test('dictation comes back as text', async () => {
 
 test('the browser no longer opens a voice session of its own', async () => {
   for (const path of ['/session', '/tool', '/end']) assert.equal((await send(path, { botId: 'mine' })).status, 404);
+});
+
+test('a voice without a key on this server cannot be chosen', async () => {
+  const patch = (body) => app.request('/api/bots/mine', { method: 'PATCH', headers: { cookie: 'bothq_session=browser', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  for (const body of [{ voiceProvider: 'gpt-live' }, { voiceProvider: 'nobody' }, { voiceModel: 'gpt-live-1.2' }]) assert.equal((await patch(body)).status, 400);
+  assert.equal(db.prepare("SELECT voice_provider FROM bots WHERE id='mine'").get().voice_provider, 'xai');
 });

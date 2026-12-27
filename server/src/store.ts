@@ -3,6 +3,7 @@ import { db, now } from './db.js';
 import { hub } from './lib/hub.js';
 import type { Bot, LiveState, Row, RowBody, RowKind, Routine, Task } from './types.js';
 import { Cron } from 'croner';
+import { voiceOf } from './voice/providers.js';
 
 // ---------- bots ----------
 
@@ -18,6 +19,7 @@ export function toBot(r: any): Bot {
     lastPreview =
       b.type === 'message' ? b.text : b.type === 'card' ? (b.card === 'approval' ? `Waiting for you: ${b.title}` : b.card === 'question' ? b.question : b.card === 'meeting-request' ? `Asked for in a meeting: ${b.request}` : b.card === 'connect' ? `Connect ${b.toolkitName}` : b.card === 'secure-input' ? 'Secure input' : 'Draft') : b.type === 'event' ? b.text : null;
   }
+  const speaks = voiceOf(r);
   return {
     id: r.id,
     name: r.name,
@@ -36,7 +38,9 @@ export function toBot(r: any): Bot {
     kind: r.kind === 'room' ? 'room' : r.kind === 'muse' ? 'muse' : 'agent',
     pinned: !!r.pinned,
     effort: r.effort,
-    voice: r.voice ?? 'luna',
+    voiceProvider: speaks.provider.id,
+    voiceModel: speaks.model,
+    voice: speaks.voice,
     voiceSpeed: r.voice_speed ?? 1,
     voiceLanguage: r.voice_language ?? 'auto',
     model: r.model ?? null,

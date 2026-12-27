@@ -34,6 +34,9 @@ export const env = {
   appUrl: process.env.APP_URL ?? 'http://localhost:5173',
   xaiKey: process.env.XAI_API_KEY ?? '',
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',
+  /** GPT-Live only: an OpenAI project key that may open Live sessions. Not OPENAI_API_KEY, which managed Agents inherit (engine.ts). */
+  openaiKey: process.env.HQ_GPT_LIVE_KEY ?? '',
+  openaiLiveUrl: process.env.HQ_GPT_LIVE_URL ?? 'wss://api.openai.com/v1/live/sessions',
   sessionSecret: req('SESSION_SECRET'),
   devLogin: process.env.DEV_LOGIN === '1',
   dbPath: process.env.DB_PATH ?? defaultDbPath(dataDir),

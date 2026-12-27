@@ -36,6 +36,7 @@ services:
       HQ_TAILSCALE_OWNER_EMAIL: ${HQ_TAILSCALE_OWNER_EMAIL}
       HQ_TAILSCALE_OWNER_LOGIN: ${HQ_TAILSCALE_OWNER_LOGIN}
       XAI_API_KEY: ${XAI_API_KEY}
+      HQ_GPT_LIVE_KEY: ${HQ_GPT_LIVE_KEY:-}
     volumes:
       - ./data:/var/lib/bot-hq/data
     healthcheck:

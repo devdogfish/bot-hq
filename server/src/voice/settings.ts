@@ -13,7 +13,7 @@ export const clampSpeed = (s: unknown, max = 1.5) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(0.7, n)) : 1;
 };
 export const langName = (code?: string) => LANGUAGES.find((l) => l.code.toLowerCase() === code?.toLowerCase())?.name;
-export function settingsOf(bot: { voice?: string; voice_speed?: number; voice_language?: string }, defaultVoice: string) {
+export function settingsOf(bot: { voice_speed?: number; voice_language?: string }) {
   const language = langName(bot.voice_language) ? String(bot.voice_language) : 'auto';
-  return { voice: String(bot.voice || defaultVoice), speed: clampSpeed(bot.voice_speed ?? 1), language };
+  return { speed: clampSpeed(bot.voice_speed ?? 1), language };
 }

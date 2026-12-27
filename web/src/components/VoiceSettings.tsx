@@ -7,9 +7,10 @@ import { Icon } from './Icon';
 import { MiniSelect } from './MiniSelect';
 
 type SettingsOptions = VoiceOptions;
+type VoiceFields = Pick<Bot, 'voiceProvider' | 'voiceModel' | 'voice' | 'voiceSpeed' | 'voiceLanguage'>;
 
 const FALLBACK: SettingsOptions = {
-  voices: ['ara', 'eve', 'leo', 'luna', 'rex', 'sal'].map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1) })),
+  providers: [],
   languages: [{ code: 'auto', name: 'Auto-detect' }, { code: 'en', name: 'English' }],
   speeds: [0.7, 0.85, 1, 1.15, 1.3, 1.5],
 };
@@ -27,12 +28,12 @@ export function VoiceSettings({ bot }: { bot: Bot }) {
   useEffect(() => { voiceApi.options().then(setOpts).catch(() => {}); }, []);
   useEffect(() => setError(null), [bot.id]);
 
-  const updateBot = (patch: Partial<Pick<Bot, 'voice' | 'voiceSpeed' | 'voiceLanguage'>>) => {
+  const updateBot = (patch: Partial<VoiceFields>) => {
     useStore.setState((s) => ({ bots: s.bots.map((b) => (b.id === bot.id ? { ...b, ...patch } : b)) }));
   };
 
-  const save = async (patch: Partial<Pick<Bot, 'voice' | 'voiceSpeed' | 'voiceLanguage'>>) => {
-    const changesVoice = patch.voice !== undefined;
+  const save = async (patch: Partial<VoiceFields>) => {
+    const changesVoice = patch.voice !== undefined || patch.voiceProvider !== undefined || patch.voiceModel !== undefined;
     if (changesVoice && changingVoice) return;
     if (changesVoice) setChangingVoice(true);
     const prev = useStore.getState().bots.find((b) => b.id === bot.id);
@@ -41,12 +42,13 @@ export function VoiceSettings({ bot }: { bot: Bot }) {
     try {
       const res = await fetch(`/api/bots/${bot.id}`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // Another provider brings the voice and model the Bot last had there.
+      if (patch.voiceProvider) {
+        const { bot: saved } = await res.json() as { bot: Bot };
+        updateBot({ voiceProvider: saved.voiceProvider, voice: saved.voice, voiceModel: saved.voiceModel });
+      }
     } catch {
-      if (prev) updateBot({
-        ...(patch.voice !== undefined && { voice: prev.voice }),
-        ...(patch.voiceSpeed !== undefined && { voiceSpeed: prev.voiceSpeed }),
-        ...(patch.voiceLanguage !== undefined && { voiceLanguage: prev.voiceLanguage }),
-      });
+      if (prev) updateBot(Object.fromEntries(Object.keys(patch).map((k) => [k, prev[k as keyof VoiceFields]])));
       setError('Couldn’t save that setting.');
     } finally {
       if (changesVoice) setChangingVoice(false);
@@ -61,16 +63,30 @@ export function VoiceSettings({ bot }: { bot: Bot }) {
     finally { setPreviewing(false); }
   };
 
-  const catalog = opts.voices;
+  const provider = opts.providers.find((p) => p.id === bot.voiceProvider);
+  const catalog = provider?.voices ?? [];
   const voices = catalog.some((v) => v.id === bot.voice) ? catalog : [{ id: bot.voice, name: bot.voice }, ...catalog];
   const speeds = opts.speeds.includes(bot.voiceSpeed) ? opts.speeds : [...opts.speeds, bot.voiceSpeed].sort((a, b) => a - b);
 
   return (
     <div className="panel-card">
+      {opts.providers.length > 1 && (
+        <div className="panel-row panel-row--setting">
+          <span>Provider</span>
+          <MiniSelect label="Voice provider" value={bot.voiceProvider} disabled={changingVoice} onChange={(voiceProvider) => save({ voiceProvider })}
+            options={opts.providers.map((p) => ({ value: p.id, label: p.name, disabled: !p.available, hint: p.available ? undefined : 'No key' }))} />
+        </div>
+      )}
+      {provider && provider.models.length > 1 && (
+        <div className="panel-row panel-row--setting">
+          <span>Model</span>
+          <MiniSelect label="Voice model" value={bot.voiceModel} disabled={changingVoice} options={provider.models.map((m) => ({ value: m, label: m }))} onChange={(voiceModel) => save({ voiceModel })} />
+        </div>
+      )}
       <div className="panel-row panel-row--setting">
         <span>Voice</span>
         <fieldset className="voice-setting__right" disabled={changingVoice}>
-          <button type="button" className="voice-preview" onClick={preview} disabled={previewing} title={`Hear ${bot.name}'s voice`}>{previewing ? 'Playing…' : 'Preview'}</button>
+          {provider?.previews && <button type="button" className="voice-preview" onClick={preview} disabled={previewing} title={`Hear ${bot.name}'s voice`}>{previewing ? 'Playing…' : 'Preview'}</button>}
           <MiniSelect label="Voice" value={bot.voice} options={voices.map((v) => ({ value: v.id, label: v.name }))} onChange={(voice) => save({ voice })} />
         </fieldset>
       </div>

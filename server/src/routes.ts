@@ -17,6 +17,7 @@ import { runRoutine, scheduleRoutine, setRoutineEnabled, syncBotRoutines, unsche
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { callsApi } from './calls.js';
 import { voiceApi } from './voice/index.js';
+import { providerOf, switchProvider, voiceOf } from './voice/providers.js';
 import type { AvatarColor, AvatarShape } from './types.js';
 import { parseReaction, SOUND_SETS } from './types.js';
 import { isSharingSecureInput } from './secure-input.js';
@@ -192,7 +193,15 @@ api.patch('/bots/:id', async (c) => {
     if (cycle) return c.json({ error: 'A Bot cannot be its own ancestor.' }, 400);
     db.prepare('UPDATE bots SET parent_bot_id=? WHERE id=?').run(p.parentBotId, b.id);
   }
-  const cols: Record<string, string> = { name: 'name', label: 'label', description: 'description', instructions: 'instructions', avatarShape: 'avatar_shape', avatarColor: 'avatar_color', mode: 'mode', effort: 'effort', pinned: 'pinned', voice: 'voice', voiceSpeed: 'voice_speed', voiceLanguage: 'voice_language' };
+  if (p.voiceProvider !== undefined && p.voiceProvider !== voiceOf(b).provider.id) {
+    const to = providerOf(p.voiceProvider);
+    if (!to?.available) return c.json({ error: to?.unavailableMessage ?? 'Unknown voice provider.' }, 400);
+    const next = switchProvider(b, to);
+    db.prepare('UPDATE bots SET voice_provider=?, voice=?, voice_model=?, voice_saved=?, updated_at=? WHERE id=?')
+      .run(next.voice_provider, next.voice, next.voice_model, next.voice_saved, now(), b.id);
+  }
+  if (p.voiceModel !== undefined && !voiceOf(getBotRow(b.id)).provider.models.includes(p.voiceModel)) return c.json({ error: 'Unknown voice model.' }, 400);
+  const cols: Record<string, string> = { name: 'name', label: 'label', description: 'description', instructions: 'instructions', avatarShape: 'avatar_shape', avatarColor: 'avatar_color', mode: 'mode', effort: 'effort', pinned: 'pinned', voice: 'voice', voiceModel: 'voice_model', voiceSpeed: 'voice_speed', voiceLanguage: 'voice_language' };
   for (const [k, col] of Object.entries(cols)) {
     if (p[k] !== undefined) db.prepare(`UPDATE bots SET ${col}=?, updated_at=? WHERE id=?`).run(typeof p[k] === 'boolean' ? (p[k] ? 1 : 0) : p[k], now(), b.id);
   }
