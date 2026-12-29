@@ -57,7 +57,7 @@ export function userFromToken(t: string | undefined): User | null {
   return r ? { id: r.id, email: r.email, name: r.name, avatarUrl: r.avatar_url, soundSet: r.sound_set === 'none' ? 'none' : 'hollow_bubble' } : null;
 }
 
-const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
+export const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 /**
  * Tailnet sign-in for the Owner's own devices. On Atlas the server listens on loopback only, so every
