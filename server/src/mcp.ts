@@ -4,6 +4,7 @@ import { mcpCaller } from './lib/mcp-auth.js';
 import { claimToolRow, enqueueBotMessage, markSilent, noteToolOutcome, stageSecureInput, turnDepth } from './agent/loop.js';
 import { toolMap, TOOLS, type ToolCtx } from './agent/tools.js';
 import { SECURE_INPUT_TOOL } from './secure-input.js';
+import { noticeReport } from './presence.js';
 
 /**
  * The app's tools, served to the Hermes engines over MCP (streamable HTTP, JSON answers only).
@@ -112,6 +113,18 @@ mcpApi.post('/:bot', async (c) => {
   }
   const answer = await handle(body, who.botId);
   return answer ? c.json(answer) : c.body(null, 202);
+});
+
+/** The Agent's machine says whether its Hermes has a turn on, whoever started it (presence.ts). Three facts, never a word of it. */
+mcpApi.post('/:bot/status', async (c) => {
+  const botId = mcpCaller(c.req.param('bot'), c.req.header('authorization'))?.botId;
+  const bot = botId ? getBotRow(botId) : null;
+  if (!botId || !bot) return c.json({ error: 'unauthenticated' }, 401);
+  const said = await c.req.json<{ state?: unknown; since?: unknown } | null>().catch(() => null);
+  const state = said?.state;
+  if (state !== null && state !== 'working' && state !== 'waiting') return c.json({ error: 'state must be working, waiting or null' }, 400);
+  noticeReport(bot.user_id, botId, { state, since: typeof said?.since === 'number' && said.since <= Date.now() ? said.since : Date.now() });
+  return c.body(null, 204);
 });
 
 // No server-to-client stream and no sessions to end.

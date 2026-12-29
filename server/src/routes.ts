@@ -16,6 +16,7 @@ import { deleteMemory, listMemories, memoryBot } from './engine-memory.js';
 import { runRoutine, scheduleRoutine, setRoutineEnabled, syncBotRoutines, unscheduleRoutine, validateRoutineSchedule } from './routines.js';
 import { dispatchRoomMessage } from './agent/rooms.js';
 import { callsApi } from './calls.js';
+import { presenceOf } from './presence.js';
 import { voiceApi } from './voice/index.js';
 import { providerOf, switchProvider, voiceOf } from './voice/providers.js';
 import type { AvatarColor, AvatarShape } from './types.js';
@@ -162,7 +163,9 @@ const ownBot = (userId: string, id: string) => {
 
 api.get('/bots', (c) => {
   const bots = listBots(c.get('user').id);
-  return c.json({ bots, live: bots.filter((bot) => bot.archivedAt === null).map((bot) => getLive(bot.id)) });
+  const present = bots.filter((bot) => bot.archivedAt === null);
+  // live: the turn in Bot HQ's own chat. presence: whether it works at all, wherever the Owner talks with it.
+  return c.json({ bots, live: present.map((bot) => getLive(bot.id)), presence: present.map((bot) => presenceOf(bot.id)) });
 });
 
 api.post('/bots', async (c) => {

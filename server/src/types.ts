@@ -254,6 +254,9 @@ export interface LiveState {
   steps?: number;
 }
 
+/** Whether a Bot works, wherever the Owner talks with it (presence.ts); `waiting`: for the Owner's yes. */
+export interface Presence { botId: string; state: 'working' | 'waiting' | null; since: number | null }
+
 export interface Routine {
   id: string; botId: string; name: string; prompt: string; schedule: string; timezone: string;
   enabled: boolean; nextRunAt: number | null; lastRunAt: number | null; description: string;
@@ -309,6 +312,7 @@ export type ServerEvent =
   | { type: 'rows'; botId: string; generation: number; rows: Row[] }
   | { type: 'cleared'; botId: string; generation: number }
   | { type: 'live'; state: LiveState }
+  | { type: 'presence'; presence: Presence }
   | { type: 'roster' }
   | { type: 'bot'; bot: Bot }
   | { type: 'computer'; state: ComputerState }

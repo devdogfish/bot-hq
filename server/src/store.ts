@@ -1,6 +1,7 @@
 import { draftEngineFor } from './engine.js';
 import { db, now } from './db.js';
 import { hub } from './lib/hub.js';
+import { noticeTurn } from './presence.js';
 import type { Bot, LiveState, Row, RowBody, RowKind, Routine, Task } from './types.js';
 import { Cron } from 'croner';
 import { voiceOf } from './voice/providers.js';
@@ -177,7 +178,9 @@ export function setLive(botId: string, patch: Partial<LiveState>) {
   const next = { ...getLive(botId), ...patch, botId };
   live.set(botId, next);
   const b = getBotRow(botId);
-  if (b) hub.emit(b.user_id, { type: 'live', state: next });
+  if (!b) return;
+  hub.emit(b.user_id, { type: 'live', state: next });
+  noticeTurn(b.user_id, next);
 }
 
 // ---------- routines / tasks ----------
