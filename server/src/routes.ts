@@ -319,19 +319,22 @@ api.post('/bots/:id/messages', async (c) => {
   const { text, mode } = await c.req.json<{ text?: string; mode?: unknown }>();
   const b = ownBot(c.get('user').id, c.req.param('id'));
   if (!b) return c.json({ error: 'not found' }, 404);
-  if (isBotResetting(b.id)) return c.json({ error: 'Bot maintenance is already in progress.' }, 409);
-  if (b.archived_at != null) return c.json({ error: 'This Bot is archived.' }, 409);
-  if (b.paused) return c.json({ error: 'This bot is paused.' }, 409);
+  const refusal = cannotTake(b);
+  if (refusal) return c.json({ error: refusal }, 409);
   if (typeof text !== 'string' || !text.trim()) return c.json({ error: 'empty' }, 400);
   if (mode !== undefined && mode !== 'draft') return c.json({ error: 'Invalid message mode.' }, 400);
   const draftOnly = mode === 'draft';
   if (draftOnly && !draftEngineFor(b)) return c.json({ error: 'Draft only is unavailable for this bot.' }, 409);
-  return c.json({ row: postOwnerMessage(b, text.trim(), draftOnly) });
+  return c.json({ row: postOwnerMessage(b, text.trim(), { draftOnly }) });
 });
 
-/** The Owner's message into a chat: saved, then dispatched to the Bot (or a group's members). */
-function postOwnerMessage(b: any, input: string, draftOnly = false) {
-  const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: input, ...(draftOnly ? { draftOnly } : {}) });
+/** Why a Bot takes no message of the Owner now; null when it does. */
+export const cannotTake = (b: any) => isBotResetting(b.id) ? 'Bot maintenance is already in progress.' : b.archived_at != null ? 'This Bot is archived.'
+  : b.paused ? 'This bot is paused.' : null;
+
+/** The Owner's message into a chat: saved, then dispatched to the Bot (or a group's members). `sentId`: see MessageBody. */
+export function postOwnerMessage(b: any, input: string, { draftOnly = false, sentId }: { draftOnly?: boolean; sentId?: string } = {}) {
+  const row = appendRow(b.id, 'message', { type: 'message', role: 'user', text: input, ...(draftOnly ? { draftOnly } : {}), ...(sentId ? { sentId } : {}) });
   // Group chats dispatch to their member Bots instead of running their own loop.
   if (b.kind === 'room') dispatchRoomMessage(b.id, input, enqueue);
   else enqueue(b.id, { type: 'user', text: input, chatRow: { generation: row.generation, seq: row.seq }, draftOnly });
