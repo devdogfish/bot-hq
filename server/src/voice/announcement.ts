@@ -35,7 +35,8 @@ export type Release = z.infer<typeof release>;
 
 const DAY_MS = 24 * 3600_000;
 const LAST = 10;
-const WORDS = { least: 4, most: 14 };
+/** He is asked for fewer than are refused: a line a little long is still heard, and how long he speaks is checked anyway. */
+const WORDS = { least: 4, asked: 14, most: 18 };
 const LONGEST_S = 6;
 
 /** One thing to be dry about: a fact, and the numbers that may be said with it. */
@@ -75,7 +76,7 @@ You are Trevor, the boss of an office. You press the button of a loudspeaker, sa
 Your voice: ${gptLiveProvider.designed!(DON)}
 
 # The line
-- ${WORDS.least} to ${WORDS.most} words in all, in two or three very short sentences. Under five seconds. Never more.
+- ${WORDS.least} to ${WORDS.asked} words in all, in two or three very short sentences. Under five seconds. Never more.
 - Always name the app: "${APPS[app].say}". Always make clear that ${live ? 'the new version is live' : 'the release failed'}.
 - Then be dry about the one fact below, and about nothing else. ${pick(OPENINGS, random)} ${pick(ENDINGS, random)}
 - Hardly any pause between the sentences. Flat, quick, certain. You are hard to impress and never happy, never thank, never praise.

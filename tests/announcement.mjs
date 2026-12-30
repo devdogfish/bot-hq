@@ -178,7 +178,10 @@ test('the words are checked: how many, the app, numbers, names, amounts and titl
   assert.equal(fault('Bot HQ is live. Tenth time today. Enough.', { app: 'bot-hq' }, [10]), null);
   assert.equal(fault('Bot HQ is live. Number 10 today. Enough.', { app: 'bot-hq' }, [10]), null);
   assert.equal(fault('Office. Live.'), '2 words');
-  assert.match(fault('The office is live and I want every single one of you back at work now please.'), /words/);
+  const long = 'The office is live and I want every single one of you back at work right now then';
+  assert.equal(fault(`${long}.`), null);
+  assert.equal(fault(`${long}, please.`), '19 words');
+  assert.match(instructionsFor(facts(), { fact: '', numbers: [] }, [], () => 0), /4 to 14 words in all/);
   assert.match(fault('Trading is live. Back to work.'), /name the app/);
   assert.match(fault('The office is live. Third time today.', {}, [4]), /number/);
   assert.match(fault('The office is live. Fifty times today.', {}, [4]), /number/);
