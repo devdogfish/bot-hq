@@ -118,6 +118,9 @@ function numbersIn(said: string[]): number[] {
 const CAPITALS = new Set(['i', 'attention', 'trevor', 'ops', 'quantself', 'quant', 'self', 'bot', 'hq', 'office', 'trading']);
 const plain = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** As one line. GPT-Live leaves out the space between two sentences now and then: "Don't get up.How bad is it?" */
+const tidy = (words: string) => words.replace(/([.!?])(?=\p{Lu}\p{Ll}|I\b)/gu, '$1 ').replace(/\s+/g, ' ').trim();
+
 /** Why this must not be heard, or null. `seconds`: how long he speaks. */
 export function faultOf(words: string, seconds: number, { app, titles }: Release, { numbers }: Angle): string | null {
   const all = words.split(/\s+/).filter(Boolean);
@@ -147,11 +150,17 @@ const EDGE = RATE / 20;
 const AFTER = RATE * 0.8;
 /** With the first sound it gets GPT-Live clicks, before it can have said a word. */
 const CLICKS = RATE / 2;
-const SESSION_MS = 9_000;
-/** It moves on only as sound reaches it: so many seconds ahead of the clock at most, and then so much faster (the service allows 5 and 1.2). */
-const AHEAD_S = 4;
+/** A page waits four seconds; what comes later is kept for the next one that asks. */
+const SESSION_MS = 15_000;
+/** The voice moves on only as sound reaches it. First so much silence, in which it clicks, then the word to speak, then as much more
+ * as the service takes: so many ms ahead of the clock at most, and then so much faster (it allows 5 s and 1.2). */
+const BEFORE_MS = 1_200;
+const AHEAD_MS = 4_000;
 const STEP_MS = 100;
-const silence = (ms: number) => Buffer.alloc(RATE * ms / 1000 * 2).toString('base64');
+const FASTER = 1.1;
+const SILENCE = Buffer.alloc(RATE * STEP_MS / 1000 * 2).toString('base64');
+/** Without a loud sound for so long he is done as well, should the voice stop sending its silence. */
+const STILL_MS = 1_700;
 
 /** Where he speaks in what came so far, from and to, and whether he is done. */
 function speechIn(sound: Int16Array) {
@@ -164,46 +173,61 @@ function speechIn(sound: Int16Array) {
   return { from, to, quiet: to < 0 ? 0 : sound.length - to };
 }
 
-/** One line, spoken; `billed` once the session is closed, in seconds. */
-function speak(instructions: string): Promise<{ words: string; sound: Int16Array; billed: Promise<number | null> }> {
+/** One line, spoken. `billed` hears the seconds once the session is closed, also of one that failed. */
+function speak(instructions: string, billed: (seconds: number) => void): Promise<{ words: string; sound: Int16Array }> {
   return new Promise((resolve, reject) => {
-    let tellBilled: (seconds: number | null) => void = () => {};
-    const billed = new Promise<number | null>((done) => { tellBilled = done; });
     const ws = new WebSocket(env.openaiLiveUrl, { headers: { Authorization: `Bearer ${env.openaiKey}` }, handshakeTimeout: 3_000, maxPayload: 4 * 1024 * 1024 });
     const pieces: Buffer[] = [];
-    let [words, isDone] = ['', false];
+    let [words, isDone, step] = ['', false, 'connecting'];
     let feed: NodeJS.Timeout | undefined;
+    let [startedAt, fed, loudAt, loudTo] = [0, 0, 0, -1];
     const send = (event: object) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event)); };
+    const silence = (until: number) => { for (; fed < until; fed += STEP_MS) send({ type: 'session.input_audio.append', audio: SILENCE }); };
     /** An open session costs by the second. */
     const end = () => { isDone = true; clearInterval(feed); clearTimeout(limit); send({ type: 'session.close' }); setTimeout(() => ws.terminate(), 5_000).unref(); };
-    const fail = (why: string) => { if (!isDone) { end(); reject(new Error(why)); } };
-    const limit = setTimeout(() => fail('took too long'), SESSION_MS);
-    ws.on('open', () => send({ type: 'session.start', session: {
-      model: gptLiveProvider.models[0], instructions, store: false, delegation: null,
-      audio: { format: { type: 'audio/pcm', rate: RATE }, output: { voice: { id: DON } } },
-    } }));
+    const fail = (why: string) => { if (!isDone) { end(); reject(new Error(`${step}: ${why}`)); } };
+    const limit = setTimeout(() => fail(`took longer than ${SESSION_MS / 1000} s`), SESSION_MS);
+    const look = () => {
+      const all = Buffer.concat(pieces);
+      const sound = new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + (all.length & ~1)));
+      const { from, to, quiet } = speechIn(sound);
+      if (to !== loudTo) { [loudTo, loudAt] = [to, Date.now()]; }
+      if (to - from > (LONGEST_S + 1) * RATE) return fail(`speaks longer than ${LONGEST_S + 1} s`);
+      if (!words.trim() || to < 0) return;
+      const isOver = quiet >= AFTER && (/[.!?]["”]?\s*$/.test(words) || quiet >= 2 * AFTER);
+      if (!isOver && Date.now() - loudAt < STILL_MS) return;
+      end();
+      resolve({ words: tidy(words), sound: sound.slice(Math.max(0, from - EDGE), to + EDGE) });
+    };
+    // Only what every session of his voice was started with (docs/trevor-voice in the office): it refuses a field that is null.
+    ws.on('open', () => { step = 'starting the session'; send({ type: 'session.start', event_id: 'start', session: {
+      model: gptLiveProvider.models[0], instructions, audio: { format: { type: 'audio/pcm', rate: RATE }, output: { voice: { id: DON } } },
+    } }); });
     ws.on('error', (error) => fail(error.message));
-    ws.on('close', () => { fail('closed early'); tellBilled(null); });
+    ws.on('close', (code) => fail(`GPT-Live hung up (${code})`));
     ws.on('message', (data) => {
-      const event = JSON.parse(String(data)) as { type: string; delta?: string; error?: { code?: string }; usage?: { seconds?: number } };
-      if (event.type === 'session.closed') { tellBilled(event.usage?.seconds ?? null); ws.close(); return; }
-      if (isDone) return;
-      if (event.type === 'error') return fail(`GPT-Live: ${event.error?.code ?? 'error'}`);
-      if (event.type === 'session.started') {
-        send({ type: 'session.commentary.append', delegation_id: null, content: 'Press the button and say the line now, once.' });
-        for (let i = 0; i < AHEAD_S; i++) send({ type: 'session.input_audio.append', audio: silence(1000) });
-        feed = setInterval(() => send({ type: 'session.input_audio.append', audio: silence(STEP_MS * 1.1) }), STEP_MS);
-      } else if (event.type === 'session.output_transcript.delta') words += event.delta ?? '';
-      else if (event.type === 'session.output_audio.delta') {
-        pieces.push(Buffer.from(event.delta ?? '', 'base64'));
-        const all = Buffer.concat(pieces);
-        const sound = new Int16Array(all.buffer.slice(all.byteOffset, all.byteOffset + (all.length & ~1)));
-        const { from, to, quiet } = speechIn(sound);
-        if (to - from > (LONGEST_S + 1) * RATE) return fail('speaks too long');
-        if (!words.trim() || quiet < AFTER || (!/[.!?]["”]?\s*$/.test(words) && quiet < 2 * AFTER)) return;
-        end();
-        resolve({ words: words.replace(/\s+/g, ' ').trim(), sound: sound.slice(Math.max(0, from - EDGE), to + EDGE), billed });
+      const event = JSON.parse(String(data)) as { type: string; delta?: string; client_event_id?: string; reason?: string; error?: { code?: string; param?: string }; usage?: { seconds?: number } };
+      if (event.type === 'session.closed') {
+        if (event.usage?.seconds !== undefined) billed(event.usage.seconds);
+        fail(`GPT-Live closed the session (${event.reason ?? 'no reason'})`);
+        ws.close();
+        return;
       }
+      if (isDone) return;
+      if (event.type === 'error') {
+        // Then only some silence was dropped.
+        if (event.error?.code === 'input_audio_rate_limit_exceeded') return;
+        // Never its message, which can quote what was sent.
+        return fail(`GPT-Live says ${[event.error?.code ?? 'error', event.error?.param, event.client_event_id].filter(Boolean).join(', ')}`);
+      }
+      if (event.type === 'session.started') {
+        [step, startedAt] = ['speaking', Date.now()];
+        silence(BEFORE_MS);
+        send({ type: 'session.instructions.append', event_id: 'line', delegation_id: null, content: 'Press the button and say your line now, once. Nothing before it and nothing after it.' });
+        silence(AHEAD_MS);
+        feed = setInterval(() => { silence(AHEAD_MS + (Date.now() - startedAt) * FASTER); if (pieces.length) look(); }, STEP_MS);
+      } else if (event.type === 'session.output_transcript.delta') words += event.delta ?? '';
+      else if (event.type === 'session.output_audio.delta') { pieces.push(Buffer.from(event.delta ?? '', 'base64')); look(); }
     });
   });
 }
@@ -222,41 +246,51 @@ function wavOf(sound: Int16Array): Buffer {
 
 /** `took`: ms from the request to the answer; `billed`: seconds of GPT-Live, known a moment later. */
 export interface Announcement { words: string; seconds: number; audio: string; took: number; billed: number | null }
-interface Row { words: string | null; audio: Buffer | null; seconds: number; took: number; billed: number | null }
+/** Which step or which rule. */
+export interface Refused { why: string }
+interface Row { words: string | null; audio: Buffer | null; seconds: number; took: number; billed: number | null; why: string | null }
 
-const kept = (id: string): Announcement | null | undefined => {
-  const row = db.prepare('SELECT words, audio, seconds, took, billed FROM announcements WHERE id=? AND at>?').get(id, Date.now() - DAY_MS) as Row | undefined;
-  return row && (row.words !== null && row.audio ? { ...row, words: row.words, audio: row.audio.toString('base64') } : null);
+const kept = (id: string): Announcement | Refused | null => {
+  const row = db.prepare('SELECT words, audio, seconds, took, billed, why FROM announcements WHERE id=? AND at>?').get(id, Date.now() - DAY_MS) as Row | undefined;
+  if (!row) return null;
+  const { words, audio, why, ...rest } = row;
+  return words !== null && audio ? { ...rest, words, audio: audio.toString('base64') } : { why: why ?? 'unknown' };
 };
 
-async function make(facts: Release, random: () => number): Promise<Announcement | null> {
+async function make(facts: Release, random: () => number): Promise<Announcement | Refused> {
   const began = Date.now();
   db.prepare('DELETE FROM announcements WHERE at<=? AND id NOT IN (SELECT id FROM announcements WHERE words IS NOT NULL ORDER BY at DESC LIMIT ?)').run(began - DAY_MS, LAST);
   const said = (db.prepare('SELECT words FROM announcements WHERE words IS NOT NULL ORDER BY at DESC LIMIT ?').all(LAST) as { words: string }[]).map(({ words }) => words);
   const angle = pick(anglesOf(facts), random);
+  let cost: number | null = null;
+  // Known after the answer, or before a failure is kept.
+  const billed = (seconds: number) => {
+    cost = seconds;
+    db.prepare('UPDATE announcements SET billed=? WHERE id=?').run(seconds, facts.id);
+    console.info(`[announcement] ${seconds} s of GPT-Live`);
+  };
+  const keep = (words: string | null, audio: Buffer | null, seconds: number, why: string | null) => db.prepare('INSERT OR REPLACE INTO announcements (id, at, words, audio, seconds, took, billed, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(facts.id, began, words, audio, seconds, Date.now() - began, cost, why);
   // One that failed is kept too, so that the next page does not pay for another try.
-  const keep = (words: string | null, audio: Buffer | null, seconds: number) => db.prepare('INSERT OR REPLACE INTO announcements (id, at, words, audio, seconds, took) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(facts.id, began, words, audio, seconds, Date.now() - began);
+  const refuse = (why: string, seconds = 0) => { console.warn('[announcement] none:', why); keep(null, null, seconds, why); };
   try {
-    const { words, sound, billed } = await speak(instructionsFor(facts, angle, said, random));
+    const { words, sound } = await speak(instructionsFor(facts, angle, said, random), billed);
     const seconds = sound.length / RATE;
     const fault = faultOf(words, seconds, facts, angle);
-    if (fault) console.warn('[announcement] not used:', fault);
-    keep(fault ? null : words, fault ? null : wavOf(sound), seconds);
-    void billed.then((cost) => db.prepare('UPDATE announcements SET billed=? WHERE id=?').run(cost, facts.id));
+    if (fault) refuse(`checking the words: ${fault}`, seconds);
+    else keep(words, wavOf(sound), seconds, null);
   } catch (error) {
-    console.warn('[announcement] failed:', (error as Error).message);
-    keep(null, null, 0);
+    refuse((error as Error).message);
   }
-  return kept(facts.id) ?? null;
+  return kept(facts.id)!;
 }
 
-const making = new Map<string, Promise<Announcement | null>>();
+const making = new Map<string, Promise<Announcement | Refused>>();
 
-/** The same release is made once, however many pages ask. null: it did not work, and a recording plays. */
-export async function announcementOf(facts: Release, random: () => number = Math.random): Promise<Announcement | null> {
+/** The same release is made once, however many pages ask. Refused, a recording plays. */
+export async function announcementOf(facts: Release, random: () => number = Math.random): Promise<Announcement | Refused> {
   const before = kept(facts.id);
-  if (before !== undefined) return before;
+  if (before) return before;
   let mine = making.get(facts.id);
   if (!mine) {
     mine = make(facts, random).finally(() => making.delete(facts.id));

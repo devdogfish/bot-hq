@@ -303,7 +303,7 @@ officeApi.post('/announcement', async (c) => {
   if (!facts.success) return c.json({ error: 'These are not the facts of a release.' }, 400);
   if (!env.openaiKey) return c.json({ error: 'GPT-Live is not set up.' }, 503);
   const made = await announcementOf(facts.data);
-  return made ? c.json(made) : c.json({ error: 'No announcement for this one.' }, 502);
+  return 'why' in made ? c.json({ error: 'No announcement for this one.', why: made.why }, 502) : c.json(made);
 });
 
 officeApi.all('/*', nothing);

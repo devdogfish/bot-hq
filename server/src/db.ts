@@ -170,6 +170,7 @@ function addColumn(table: string, col: string, ddl: string) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
   if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
 }
+addColumn('announcements', 'why', 'TEXT');
 addColumn('bots', 'voice', "TEXT NOT NULL DEFAULT 'luna'");
 addColumn('users', 'sound_set', "TEXT NOT NULL DEFAULT 'hollow_bubble'");
 // Earlier sound sets were retired for Hollow + Bubble; None stays None.

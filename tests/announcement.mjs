@@ -11,30 +11,35 @@ const RATE = 24_000;
 const tone = (seconds, loud = 6000) => { const sound = Buffer.alloc(Math.round(RATE * seconds) * 2); for (let i = 0; i < sound.length / 2; i++) sound.writeInt16LE(Math.round(loud * Math.sin(i / 10)), i * 2); return sound; };
 const quiet = (seconds) => Buffer.alloc(Math.round(RATE * seconds) * 2);
 
+/** As the real one on 30 December 2026: it refuses a start with a field that is null. Only what is known to work is let through. */
+const refusedField = (session) => Object.entries(session).find(([name, value]) => value === null || !['model', 'instructions', 'audio'].includes(name))?.[0];
+
 /** What GPT-Live says next, and what it was sent. */
 let line = { words: 'Attention. The office is live. Back to work.', seconds: 3 };
 const sessions = [];
 const openai = http.createServer();
 const sockets = new WebSocketServer({ server: openai });
 sockets.on('connection', (ws, req) => {
-  const session = { key: req.headers.authorization, start: null, closed: false, heard: 0, commentary: 0 };
+  const session = { key: req.headers.authorization, start: null, closed: false, heard: 0, told: 0 };
   sessions.push(session);
   const tell = (type, more = {}) => ws.send(JSON.stringify({ type, event_id: 'e', ...more }));
   ws.on('message', (data) => {
     const event = JSON.parse(data);
     if (event.type === 'session.start') {
       session.start = event.session;
-      if (line.refuses) return tell('error', { error: { code: 'nope', message: 'a secret detail' } });
+      const param = refusedField(event.session) ?? (line.refuses ? 'model' : undefined);
+      if (param) return tell('error', { error: { code: 'invalid_type', param, message: 'a secret detail' }, client_event_id: event.event_id });
       tell('session.started', { session: { id: 'live_1' } });
-    } else if (event.type === 'session.commentary.append') session.commentary++;
+    } else if (event.type === 'session.instructions.append') { session.told++; session.before = session.heard; }
     else if (event.type === 'session.input_audio.append') {
       session.heard += Buffer.from(event.audio, 'base64').length / 2 / RATE;
-      if (session.spoke || line.dumb) return;
+      if (session.spoke || !session.told || line.dumb) return;
+      if (line.fast) tell('error', { error: { code: 'input_audio_rate_limit_exceeded' } });
       session.spoke = true;
       // A click, silence, two sentences with a pause between, and its silence afterwards.
       for (const piece of [tone(0.1), quiet(0.7), tone(line.seconds / 2), quiet(0.5)]) tell('session.output_audio.delta', { delta: piece.toString('base64') });
       for (const word of line.words.split(' ')) tell('session.output_transcript.delta', { delta: `${word} `, start_ms: 0, end_ms: 1 });
-      for (const piece of [tone(line.seconds / 2), quiet(1)]) tell('session.output_audio.delta', { delta: piece.toString('base64') });
+      for (const piece of [tone(line.seconds / 2), ...(line.stops ? [] : [quiet(1)])]) tell('session.output_audio.delta', { delta: piece.toString('base64') });
     } else if (event.type === 'session.close') { session.closed = true; tell('session.closed', { reason: 'close_requested', usage: { type: 'duration', seconds: 6.5 } }); }
   });
 });
@@ -74,9 +79,11 @@ test('one release is spoken once, in his voice, however many pages ask and howev
   assert.equal(sessions.length, 1);
   const [session] = sessions;
   assert.equal(session.key, 'Bearer test-openai-key');
-  assert.equal(session.commentary, 1);
+  assert.equal(session.told, 1);
+  assert(Math.abs(session.before - 1.2) < 0.01, 'first some silence, in which it clicks');
   assert(session.heard < 5, 'the service drops what is more than 5 s ahead');
-  assert.deepEqual([session.start.model, session.start.audio.output.voice.id.slice(0, 6), session.start.store], ['gpt-live-1.2', 'voice_', false]);
+  assert.deepEqual([session.start.model, session.start.audio.output.voice.id.slice(0, 6)], ['gpt-live-1.2', 'voice_']);
+  assert.deepEqual(Object.keys(session.start).sort(), ['audio', 'instructions', 'model']);
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(session.closed, true);
   const again = await (await ask(one)).json();
@@ -111,19 +118,30 @@ test('only the facts of a release are taken, and only of the known apps', async 
 
 test('what must not be heard is not given out, and not paid for twice', async () => {
   const good = line;
-  for (const bad of [{ words: 'Attention. New version is live. Back to work.', seconds: 3 }, { words: 'The office is live. It took nine tries.', seconds: 3 }, { ...good, seconds: 7 }, { refuses: true }]) {
+  for (const [bad, why] of [[{ words: 'Attention. New version is live. Back to work.', seconds: 3 }, 'checking the words: does not name the app'], [{ words: 'The office is live. It took nine tries.', seconds: 3 }, 'checking the words: a number of its own'],
+    [{ ...good, seconds: 6 }, 'checking the words: 6.6 s'], [{ ...good, seconds: 7 }, 'speaking: speaks longer than 7 s'], [{ refuses: true }, 'starting the session: GPT-Live says invalid_type, model, start']]) {
     line = bad;
     const one = facts(), before = sessions.length;
     const answer = await ask(one);
     assert.equal(answer.status, 502);
-    assert.doesNotMatch(await answer.text(), /secret|nine/);
-    assert.equal((await ask(one)).status, 502);
+    // Which rule or step, never the words or what GPT-Live quotes; the same when asked again.
+    for (const { why: told, error } of [await answer.json(), await (await ask(one)).json()]) assert.deepEqual([told, error], [why, 'No announcement for this one.']);
+    assert.equal(logged.at(-1), `[announcement] none: ${why}`);
     assert.equal(sessions.length, before + 1);
   }
   line = good;
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(sessions.every(({ closed }) => closed), true);
   assert.doesNotMatch(logged.join('\n'), /secret|nine/);
+});
+
+test('dropped silence harms nothing, a voice that stops sending is done too, and a lost space is put back', async () => {
+  const good = line;
+  line = { words: 'Attention. The office is live.Back to work.', seconds: 2, fast: true, stops: true };
+  const { words, seconds } = await (await ask(facts())).json();
+  assert.equal(words, 'Attention. The office is live. Back to work.');
+  assert(Math.abs(seconds - 2.55) < 0.05, `${seconds}`);
+  line = good;
 });
 
 test('without the key it says so and opens nothing', async () => {
