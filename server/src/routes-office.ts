@@ -15,6 +15,7 @@ import { presenceOf } from './presence.js';
 import { cannotTake, postOwnerMessage } from './routes.js';
 import { getBotRow, getRow, listBots } from './store.js';
 import type { RowBody, ServerEvent } from './types.js';
+import { announcementOf, release } from './voice/announcement.js';
 import { CALL_TIMEOUT_MS, callsSince } from './voice/index.js';
 
 /**
@@ -25,6 +26,7 @@ import { CALL_TIMEOUT_MS, callsSince } from './voice/index.js';
  * - POST /trevor/approval: the Owner's decision on something Trevor asked to be allowed, the same as on the card here.
  * - GET /trevor/file: one file that Trevor saved in this conversation.
  * - POST and DELETE /trevor/call (devdogfish/office#48): starts a call with Trevor, the same as the call button here, and ends it.
+ * - POST /announcement: Trevor's words and voice for one release, which the page plays from its loudspeakers.
  *
  * With the Owner's own Tailscale login, which the front puts there and no caller can (lib/auth.ts), and only from the
  * office's address. It makes no session, so nothing else opens with it.
@@ -164,6 +166,7 @@ const mayAsk = (methods: string) => (c: Context) => {
 officeApi.options('/trevor', mayAsk('GET, POST'));
 officeApi.options('/trevor/approval', mayAsk('POST'));
 officeApi.options('/trevor/call', mayAsk('POST, DELETE'));
+officeApi.options('/announcement', mayAsk('POST'));
 
 /** The body, when it is JSON and has exactly these fields. Any other type a page of another site could send without the browser asking first. */
 async function fieldsOf(c: Context, fields: string): Promise<Record<string, unknown> | Response> {
@@ -288,6 +291,19 @@ officeApi.delete('/trevor/call', async (c) => {
   clearTimeout(call.limit);
   call.endedAt ??= Date.now();
   return await endCall(id, report) ? c.json({ ok: true }) : c.json({ error: 'Could not end the call.' }, 502);
+});
+
+/** The facts are the office's, which reads them from Ops; Bot HQ has no way there. Asked again for the same release, it answers the same. */
+officeApi.post('/announcement', async (c) => {
+  if (!ownerAtOffice(c)) return nothing(c);
+  c.header('Cache-Control', 'no-store');
+  const body = await fieldsOf(c, 'app,failedBefore,hour,id,live,since,titles,today');
+  if (body instanceof Response) return body;
+  const facts = release.safeParse(body);
+  if (!facts.success) return c.json({ error: 'These are not the facts of a release.' }, 400);
+  if (!env.openaiKey) return c.json({ error: 'GPT-Live is not set up.' }, 503);
+  const made = await announcementOf(facts.data);
+  return made ? c.json(made) : c.json({ error: 'No announcement for this one.' }, 502);
 });
 
 officeApi.all('/*', nothing);

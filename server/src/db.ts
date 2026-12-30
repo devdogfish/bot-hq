@@ -20,6 +20,15 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_url TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS announcements (
+  id TEXT PRIMARY KEY,
+  at INTEGER NOT NULL,
+  words TEXT,
+  audio BLOB,
+  seconds REAL NOT NULL,
+  took INTEGER NOT NULL,
+  billed REAL
+);
 CREATE TABLE IF NOT EXISTS auth_sessions (
   token TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

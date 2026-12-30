@@ -92,8 +92,10 @@ export function attachLiveRelay(server: Server) {
  * Voices designed from a description in the account of HQ_GPT_LIVE_KEY (docs: api/docs/guides/custom-voices, 2026-12). A session
  * takes them as an object, and with their description in the instructions. To add one: its id, a name and that same description.
  */
+/** The Don: Trevor's. */
+export const DON = 'voice_6b345d1ecfe0819193ce062a98136caa';
 const DESIGNED = [{
-  id: 'voice_6b345d1ecfe0819193ce062a98136caa', name: 'The Don', gender: 'male',
+  id: DON, name: 'The Don', gender: 'male',
   about: 'An old, dangerous, very powerful man who never needs to shout. Very low, quiet, dark, velvety and slightly hoarse voice, long pauses, every word weighed. Neutral American accent. Calm menace and dry humour. Man, about 65 years old, adult. Recorded close, dry room, clean. He speaks English.',
 }];
 

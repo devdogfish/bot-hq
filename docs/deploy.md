@@ -31,6 +31,8 @@ The call button asks Quantself for a LiveKit room (Quantself ADR 0173). Set `HQ_
 
 A Bot speaks with xAI (`XAI_API_KEY`) or, chosen in its voice settings, with GPT-Live. That needs `HQ_GPT_LIVE_KEY`: a project key of a paid OpenAI account whose permissions include Live sessions. The Agents reach GPT-Live through this server (`/api/meeting/live/sessions` on their listener) and never see the key.
 
+The same key speaks Trevor's announcements in the office (`POST /api/office/announcement`, `server/src/voice/announcement.ts`): one session of some seconds for each release that an open office page is about to play. The app's name, whether the release worked, one fact about it and, when that fact is the change, the titles of its commits go to OpenAI.
+
 ## Monitor Agent gateways
 
 `HQ_AGENT_HEALTH_TARGETS` holds comma-separated `name=tailnet-ipv4` entries; only addresses in `100.64.0.0/10`, asked on port
