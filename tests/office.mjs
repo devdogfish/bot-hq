@@ -1,9 +1,12 @@
 // Offline, against the built server: the office's page reads who works, and talks with Trevor, and nothing else (devdogfish/office#35, #26).
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { Hono } from 'hono';
 
-Object.assign(process.env, { DB_PATH: ':memory:', SESSION_SECRET: 'office-test', HQ_LOCAL_ENGINES: '0', HQ_HOST: '127.0.0.1',
+Object.assign(process.env, { DB_PATH: ':memory:', HQ_LIBRARY_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'office-')), SESSION_SECRET: 'office-test', HQ_LOCAL_ENGINES: '0', HQ_HOST: '127.0.0.1',
   HQ_TAILSCALE_OWNER_LOGIN: 'owner@github', HQ_TAILSCALE_OWNER_EMAIL: 'owner@example.test',
   HQ_CALLS_URL: 'https://quantself.test', HQ_CALLS_KEY: 'calls-key' });
 const { db } = await import('../server/dist/db.js');
@@ -56,7 +59,7 @@ test('the office reaches nothing else of Bot HQ', async () => {
   for (const [method, path] of [['GET', '/api/bots'], ['GET', '/api/events'], ['GET', '/api/bots/t/rows'], ['POST', '/api/bots/t/messages'], ['GET', '/api/office/rows'], ['OPTIONS', '/api/bots'],
     ['OPTIONS', '/api/bots/t/messages'], ['OPTIONS', '/api/office/bots'], ['GET', '/api/office/stacy'], ['POST', '/api/office/s'], ['POST', '/api/office/trevor/s'],
     ['GET', '/api/office/trevor/rows'], ['PUT', '/api/office/trevor'], ['PATCH', '/api/office/trevor'], ['DELETE', '/api/office/trevor'], ['POST', '/api/bots/t/interrupt'],
-    ['PATCH', '/api/bots/t/pause'], ['POST', '/api/approvals/x']]) {
+    ['PATCH', '/api/bots/t/pause'], ['POST', '/api/approvals/x'], ['GET', '/api/bots/t/files'], ['GET', '/api/bots/t/files/raw?path=x.md'], ['GET', '/api/office/trevor/approval'], ['POST', '/api/office/trevor/file'], ['GET', '/api/office/trevor/files']]) {
     const response = await ask(OWNER, path, method);
     assert([401, 404].includes(response.status), `${method} ${path}: ${response.status}`);
     assert.equal(response.headers.get('access-control-allow-origin'), null);
@@ -69,14 +72,14 @@ const send = (body, headers = {}) => app.request(TREVOR, { method: 'POST', heade
 const sentRows = () => db.prepare("SELECT bot_id, body FROM rows WHERE json_extract(body, '$.role')='user' ORDER BY created_at, seq").all().map(({ bot_id, body }) => [bot_id, JSON.parse(body).text]);
 const idle = async () => { while (isBotBusy('t')) await new Promise((done) => setTimeout(done, 5)); };
 
-test('the Owner reads the conversation with Trevor and each change of it, without his steps and what others told him', async () => {
+test('the Owner reads the conversation with Trevor and each change of it, without what others told him or what a step was given', async () => {
   clearConversation('t');
   appendRow('s', 'message', { type: 'message', role: 'user', text: 'for Stacy' });
   appendRow('t', 'message', { type: 'message', role: 'user', text: 'Hello' });
   appendRow('t', 'message', { type: 'message', role: 'user', text: 'from Stacy', from: { kind: 'bot', id: 's', name: 'Stacy Ross' } });
   appendRow('t', 'message', { type: 'message', role: 'user', text: 'a routine', from: { kind: 'routine', id: 'r', name: 'Daily' } });
   appendRow('t', 'tool-call', { type: 'tool-call', callId: 'x', name: 'terminal', label: 'Running a step', status: 'done', args: { a: 'a step' } });
-  appendRow('t', 'card', { type: 'card', card: 'approval', approvalId: 'a', title: 'Send it', detail: 'a detail', tool: 'x', args: { a: 'an argument' }, status: 'pending' });
+  appendRow('t', 'card', { type: 'card', card: 'approval', approvalId: 'a', title: 'Send it', detail: 'a detail', tool: 'x', args: { a: 'an argument' }, choices: ['once', 'deny'], status: 'pending' });
   const response = await ask(OWNER, TREVOR);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('access-control-allow-origin'), OFFICE);
@@ -86,7 +89,8 @@ test('the Owner reads the conversation with Trevor and each change of it, withou
     const told = JSON.parse(new TextDecoder().decode((await reader.read()).value).match(/^data: (.*)$/m)[1]);
     return { ...told, lines: told.lines.map(({ at, ...line }) => line) };
   };
-  assert.deepEqual(await next(), { start: true, state: null, lines: [{ seq: 1, by: 'owner', text: 'Hello' }, { seq: 5, by: 'trevor', approval: true, text: 'Send it' }] });
+  assert.deepEqual(await next(), { start: true, state: null, lines: [{ seq: 1, by: 'owner', text: 'Hello' }, { seq: 4, by: 'step', text: 'Running a step', status: 'done' },
+    { seq: 5, by: 'trevor', approval: true, text: 'Send it', asks: { id: 'a', detail: 'a detail', choices: ['once', 'deny'] } }] });
   updateRow('t', 5, { type: 'card', card: 'approval', approvalId: 'a', title: 'Send it', detail: '', tool: 'x', args: {}, status: 'denied' });
   assert.deepEqual((await next()).lines, [{ seq: 5, by: 'trevor', approval: true, text: '' }]);
   setLive('t', { isRunning: true, startedAt: 5 });
@@ -95,7 +99,7 @@ test('the Owner reads the conversation with Trevor and each change of it, withou
   assert.deepEqual(await next(), { start: false, state: 'working', lines: [{ seq, by: 'trevor', text: 'Good', writing: true }] });
   updateRow('t', seq, { type: 'message', role: 'assistant', text: 'Good evening', streaming: false });
   assert.deepEqual((await next()).lines, [{ seq, by: 'trevor', text: 'Good evening' }]);
-  // Not a word about Stacy or his steps; the next thing told is the question.
+  // Not a word about Stacy or an event; the next thing told is the question.
   appendRow('s', 'message', { type: 'message', role: 'assistant', text: 'of Stacy' });
   appendRow('t', 'event', { type: 'event', event: 'computer', text: 'an event' });
   await new Promise((done) => setTimeout(done, 10));
@@ -157,6 +161,57 @@ test('the browser may ask first, for this one address', async () => {
   assert.equal(response.headers.get('access-control-allow-origin'), OFFICE);
   assert.equal(response.headers.get('access-control-allow-headers'), 'content-type');
   assert.equal(response.headers.get('access-control-allow-credentials'), null);
+});
+
+const post = (path, body, headers = {}) => app.request(path, { method: 'POST', headers: { ...OWNER, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+const STRANGERS = [{ origin: 'https://evil.example' }, { origin: 'https://bots.girke.dev' }, { origin: '' }, { 'tailscale-user-login': 'someone@github' }, { 'tailscale-user-login': '' }];
+
+test('the Owner decides from the office on what Trevor asked, and on nothing else', async () => {
+  const path = '/api/office/trevor/approval';
+  const ask = (bot, id) => {
+    const { seq } = appendRow(bot, 'card', { type: 'card', card: 'approval', approvalId: id, title: 'Send it', detail: '', tool: 'x', args: {}, choices: ['once', 'deny'], status: 'pending' });
+    db.prepare("INSERT INTO approvals (id, bot_id, row_seq, call_id, tool, status, created_at) VALUES (?, ?, ?, '', 'x', 'pending', 0)").run(id, bot, seq);
+  };
+  const statusOf = (id) => db.prepare('SELECT status FROM approvals WHERE id=?').get(id).status;
+  ask('t', 'mine');
+  ask('s', 'of-stacy');
+  for (const headers of STRANGERS) assert.equal((await post(path, { id: 'mine', decision: 'once' }, headers)).status, 404);
+  assert.equal((await post(path, { id: 'mine', decision: 'once' }, { 'content-type': 'text/plain' })).status, 415);
+  for (const body of [{ id: 'mine' }, { id: 'mine', decision: 'yes' }, { id: 5, decision: 'once' }, { id: 'mine', decision: 'once', bot: 's' }]) assert.equal((await post(path, body)).status, 400);
+  assert.equal((await post(path, { id: 'of-stacy', decision: 'once' })).status, 404);
+  assert.equal((await post(path, { id: 'none', decision: 'once' })).status, 404);
+  assert.deepEqual([statusOf('mine'), statusOf('of-stacy')], ['pending', 'pending']);
+  // Nothing waits for this one any more, as after a restart: it runs out and is never given.
+  assert.equal((await post(path, { id: 'mine', decision: 'once' })).status, 200);
+  assert.equal(statusOf('mine'), 'expired');
+  assert.equal((await app.request(path, { method: 'OPTIONS', headers: OWNER })).headers.get('access-control-allow-methods'), 'POST');
+});
+
+test('the Owner opens in the office the files that Trevor saved in the conversation, and nothing else of his Library', async () => {
+  const { writeLibraryFile } = await import('../server/dist/library.js');
+  await writeLibraryFile('t', 'my_notes.md', '# Notes');
+  await writeLibraryFile('t', 'other.md', 'not shown in the conversation');
+  const step = (args, more = {}) => appendRow('t', 'tool-call', { type: 'tool-call', callId: 'f', name: 'save_file', label: 'Saving a file', status: 'done', args, ...more }).seq;
+  const file = (seq, headers = {}) => app.request(`/api/office/trevor/file?seq=${seq}`, { headers: { ...OWNER, ...headers } });
+  const saved = step({ filename: 'my notes.md', content: 'x' }, { summary: 'Saved my_notes.md' });
+  const response = await file(saved);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), '# Notes');
+  assert.equal(response.headers.get('access-control-allow-origin'), OFFICE);
+  assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  for (const headers of STRANGERS) assert.equal((await file(saved, headers)).status, 404);
+  for (const seq of [step({ filename: 'gone.md' }), step({ filename: '../../../etc/passwd' }), step({ filename: 'my notes.md' }, { status: 'running' }), step({ filename: 'my notes.md' }, { name: 'terminal' }),
+    1, '', 'x', `${saved}&path=other.md&seq=x`, '1;2']) {
+    const answer = await file(seq);
+    assert(answer.status === 404 || await answer.text() === '# Notes', String(seq));
+  }
+  const reader = (await app.request(TREVOR, { headers: OWNER })).body.getReader();
+  const told = JSON.parse(new TextDecoder().decode((await reader.read()).value).match(/^data: (.*)$/m)[1]);
+  await reader.cancel();
+  const { at, ...line } = told.lines.find(({ seq }) => seq === saved);
+  // Its name, and not a word of what is in it.
+  assert.deepEqual(line, { seq: saved, by: 'step', text: 'Saving a file', status: 'done', summary: 'Saved my_notes.md', file: 'my_notes.md' });
 });
 
 const CALL = '/api/office/trevor/call';

@@ -1,14 +1,19 @@
+import fs from 'node:fs';
+import { Readable } from 'node:stream';
 import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { z } from 'zod';
+import { isApprovalChoice } from './agent/hermes-run.js';
+import { resolveApproval } from './agent/loop.js';
 import { endCall, startCall } from './calls.js';
 import { db } from './db.js';
 import { env } from './env.js';
 import { hub } from './lib/hub.js';
 import { LOOPBACK } from './lib/auth.js';
+import { libraryName, libraryPath } from './library.js';
 import { presenceOf } from './presence.js';
 import { cannotTake, postOwnerMessage } from './routes.js';
-import { getBotRow, listBots } from './store.js';
+import { getBotRow, getRow, listBots } from './store.js';
 import type { RowBody, ServerEvent } from './types.js';
 import { CALL_TIMEOUT_MS, callsSince } from './voice/index.js';
 
@@ -17,6 +22,8 @@ import { CALL_TIMEOUT_MS, callsSince } from './voice/index.js';
  * - GET /bots (devdogfish/office#35): of each Bot its name, whether it works or waits for the Owner, and since when.
  * - GET /trevor (devdogfish/office#26): the Owner's conversation with Trevor, and each change of it.
  * - POST /trevor: a message from the Owner to Trevor, the same as one typed in Bot HQ.
+ * - POST /trevor/approval: the Owner's decision on something Trevor asked to be allowed, the same as on the card here.
+ * - GET /trevor/file: one file that Trevor saved in this conversation.
  * - POST and DELETE /trevor/call (devdogfish/office#48): starts a call with Trevor, the same as the call button here, and ends it.
  *
  * With the Owner's own Tailscale login, which the front puts there and no caller can (lib/auth.ts), and only from the
@@ -86,9 +93,13 @@ const trevorOf = (ownerId: string) => {
   return bot ? getBotRow(bot.id) : null;
 };
 
+/** The name of the file that a step saved. */
+const savedFile = (body: RowBody) => (body.type === 'tool-call' && body.name === 'save_file' && body.status === 'done' && typeof body.args === 'object' && body.args !== null && 'filename' in body.args
+  ? libraryName(body.args.filename) : null);
+
 /**
- * One line of the conversation as the office gets it. Left out: what he did on the way (tools, files, events), what other
- * Bots and routines told him, and of an approval everything but its title. It can only be given in Bot HQ.
+ * One line of the conversation as the office gets it. Of a step it has what the list of steps here says, never what was
+ * handed to the tool or a picture of the screen. Left out: events, and what other Bots and routines told him.
  * A line whose text is empty was taken back, as an approval is that no longer waits.
  */
 function lineOf(seq: number, at: number, body: RowBody) {
@@ -96,7 +107,13 @@ function lineOf(seq: number, at: number, body: RowBody) {
     return { seq, at, by: body.role === 'user' ? 'owner' : 'trevor', text: body.text, ...(body.streaming ? { writing: true } : {}), ...(body.sentId ? { id: body.sentId } : {}) };
   }
   if (body.type === 'card' && body.card === 'question') return { seq, at, by: 'trevor', text: body.question, ...(body.status === 'pending' ? { choices: body.options } : {}) };
-  if (body.type === 'card' && body.card === 'approval') return { seq, at, by: 'trevor', approval: true, text: body.status === 'pending' ? body.title : '' };
+  if (body.type === 'card' && body.card === 'approval') {
+    return { seq, at, by: 'trevor', approval: true, ...(body.status === 'pending' ? { text: body.title, asks: { id: body.approvalId, detail: body.detail, choices: body.choices ?? ['once', 'deny'] } } : { text: '' }) };
+  }
+  if (body.type === 'tool-call') {
+    const file = savedFile(body);
+    return { seq, at, by: 'step', text: body.label || body.name, status: body.status, ...(body.summary ? { summary: body.summary } : {}), ...(file ? { file } : {}) };
+  }
   // Why no answer came.
   if (body.type === 'notice' && body.tone === 'error') return { seq, at, by: 'bot-hq', text: body.text };
   return null;
@@ -120,7 +137,13 @@ officeApi.get('/trevor', (c) => {
       : db.prepare('SELECT seq, body, created_at FROM rows WHERE bot_id=? AND generation=? AND updated_seq>? ORDER BY seq')
         .all(trevor.id, now.generation, revision)) as { seq: number; body: string; created_at: number }[];
     let lines = rows.map((row) => lineOf(row.seq, row.created_at, JSON.parse(row.body))).filter((line) => line !== null);
-    if (isStart) lines = lines.filter(({ text }) => text.trim()).slice(-LAST);
+    if (isStart) {
+      lines = lines.filter(({ text }) => text.trim()).slice(-LAST);
+      // The steps come with the messages they led to, and never in place of older messages.
+      const steps = db.prepare("SELECT seq, body, created_at FROM rows WHERE bot_id=? AND generation=? AND kind='tool-call' AND seq>=? ORDER BY seq DESC LIMIT 500")
+        .all(trevor.id, now.generation, lines[0]?.seq ?? 0) as { seq: number; body: string; created_at: number }[];
+      lines = [...lines, ...steps.map((row) => lineOf(row.seq, row.created_at, JSON.parse(row.body))).filter((line) => line !== null)].sort((a, b) => a.seq - b.seq);
+    }
     const { state } = presenceOf(trevor.id);
     [generation, revision] = [now.generation, now.rev];
     if (!isStart && !lines.length && state === toldState) return null;
@@ -139,6 +162,7 @@ const mayAsk = (methods: string) => (c: Context) => {
   return c.body(null, 204);
 };
 officeApi.options('/trevor', mayAsk('GET, POST'));
+officeApi.options('/trevor/approval', mayAsk('POST'));
 officeApi.options('/trevor/call', mayAsk('POST, DELETE'));
 
 /** The body, when it is JSON and has exactly these fields. Any other type a page of another site could send without the browser asking first. */
@@ -169,6 +193,44 @@ officeApi.post('/trevor', async (c) => {
   const refusal = cannotTake(trevor);
   if (refusal) return c.json({ error: refusal }, 409);
   return c.json({ seq: postOwnerMessage(trevor, text.trim(), { sentId: id }).seq });
+});
+
+/** Only one that Trevor asked for, and only a choice that he was offered. Decided already, it answers the same and changes nothing. */
+officeApi.post('/trevor/approval', async (c) => {
+  const ownerId = ownerAtOffice(c);
+  if (!ownerId) return nothing(c);
+  const body = await fieldsOf(c, 'decision,id');
+  if (body instanceof Response) return body;
+  const { id, decision } = body;
+  if (typeof id !== 'string' || !isApprovalChoice(decision)) return c.json({ error: 'Say which approval, and what you decided.' }, 400);
+  const trevor = trevorOf(ownerId);
+  if (!trevor || !db.prepare('SELECT 1 FROM approvals WHERE id=? AND bot_id=?').get(id, trevor.id)) return nothing(c);
+  const error = await resolveApproval(ownerId, id, decision);
+  return error ? c.json({ error }, 409) : c.json({ ok: true });
+});
+
+/** Named by the step that saved it, so that nothing else in his Library can be asked for. */
+officeApi.get('/trevor/file', async (c) => {
+  const ownerId = ownerAtOffice(c);
+  const trevor = ownerId && trevorOf(ownerId);
+  const seq = c.req.query('seq') ?? '';
+  if (!trevor || !/^\d{1,9}$/.test(seq)) return nothing(c);
+  const row = getRow(trevor.id, Number(seq));
+  const name = row && savedFile(row.body);
+  if (!name) return nothing(c);
+  try {
+    const file = await libraryPath(trevor.id, name);
+    const info = fs.statSync(file);
+    if (!info.isFile()) return nothing(c);
+    c.header('Content-Type', 'application/octet-stream');
+    c.header('Content-Length', String(info.size));
+    c.header('Content-Disposition', 'attachment');
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Cache-Control', 'no-store');
+    return c.body(Readable.toWeb(fs.createReadStream(file)) as ReadableStream);
+  } catch {
+    return nothing(c);
+  }
 });
 
 /** The last call from the office. `id` is null while Quantself is asked for it. */

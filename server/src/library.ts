@@ -13,6 +13,9 @@ export async function libraryPath(botId: string, relative: string): Promise<stri
   return target;
 }
 
+/** The name that a file an Agent saves has in its Library. */
+export const libraryName = (asked: unknown) => String(asked).replace(/^\.+/, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file.txt';
+
 export async function writeLibraryFile(botId: string, filename: string, contents: string) {
   await fs.mkdir(libraryRoot(botId), { recursive: true, mode: 0o700 });
   const root = await libraryPath(botId, '');

@@ -1,7 +1,7 @@
 import { db, now } from '../db.js';
 import { newId } from '../lib/ids.js';
 import { hub } from '../lib/hub.js';
-import { writeLibraryFile } from '../library.js';
+import { libraryName, writeLibraryFile } from '../library.js';
 import { env } from '../env.js';
 import { appendRow, getBotRow, listRoutines, toRoutine } from '../store.js';
 import { scheduleRoutine, setRoutineEnabled, unscheduleRoutine, validateRoutineSchedule } from '../routines.js';
@@ -112,7 +112,7 @@ export const TOOLS: ToolDef[] = [
     activity: 'drafting_file',
     label: 'Saving a file',
     impl: async (a, ctx) => {
-      const name = String(a.filename).replace(/^\.+/, '').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file.txt';
+      const name = libraryName(a.filename);
       await writeLibraryFile(ctx.botId, name, String(a.content ?? ''));
       return { output: JSON.stringify({ ok: true, filename: name }), summary: `Saved ${name}` };
     },
