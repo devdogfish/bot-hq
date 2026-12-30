@@ -36,7 +36,7 @@ export type Release = z.infer<typeof release>;
 const DAY_MS = 24 * 3600_000;
 const LAST = 10;
 /** He is asked for fewer than are refused: a line a little long is still heard, and how long he speaks is checked anyway. */
-const WORDS = { least: 4, asked: 14, most: 18 };
+const WORDS = { least: 4, asked: 11, most: 18 };
 const LONGEST_S = 6;
 
 /** One thing to be dry about: a fact, and the numbers that may be said with it. */
@@ -64,7 +64,7 @@ export function anglesOf({ live, titles, today, since, failedBefore, hour }: Rel
 
 const OPENINGS = [
   'Open with "Attention.", going up like a call.', 'Open with "Attention.", going up like a call.', 'Open with "Attention.", going up like a call.',
-  'Do not say "Attention". Open with the name of the app.', 'Do not say "Attention". Open with the dry remark, then the news.',
+  'Do not say "Attention". Open with the name of the app.',
 ];
 const ENDINGS = ['End with a short order.', 'End with a short order.', 'End with a flat verdict of two or three words.', 'End on the fact itself; add nothing.'];
 const pick = <T>(list: readonly T[], random: () => number): T => list[Math.floor(random() * list.length)];
@@ -77,6 +77,7 @@ Your voice: ${gptLiveProvider.designed!(DON)}
 
 # The line
 - ${WORDS.least} to ${WORDS.asked} words in all, in two or three very short sentences. Under five seconds. Never more.
+- Every sentence is about this release. Open with nothing else: no remark on work, life or the world.
 - Always name the app: "${APPS[app].say}". Always make clear that ${live ? 'the new version is live' : 'the release failed'}.
 - Then be dry about the one fact below, and about nothing else. ${pick(OPENINGS, random)} ${pick(ENDINGS, random)}
 - Hardly any pause between the sentences. Flat, quick, certain. You are hard to impress and never happy, never thank, never praise.
