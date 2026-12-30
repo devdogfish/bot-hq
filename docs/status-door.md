@@ -7,6 +7,8 @@ A Hermes Agent on a computer outside the tailnet can tell Bot HQ that it works, 
 - **Limits:** 90 requests a minute for each key, and 90 for all without one; 128 bytes; exactly `state` (`"working"` or `null`) and `since`, which is put between a day ago and now. Every answer is empty.
 - **Silence:** "working" is forgotten after 12 seconds, "not working" after 90. Then the Bot leaves the office's list and the office says that it cannot tell.
 
+**On since 2026-12-30.** Funnel's setting lies in the node's state (`/srv/bot-hq/ts-state` on `services`), so it comes back after a restart as it is; `funnel status` below shows all of it. Proven that day from outside: 401 without a key, 404 on every other path, method and trick with `..` or encoded slashes, and no other port answers. On the other computer the reporter takes 21 MB and 0.2 % of a core.
+
 ## Turn it on
 
 1. **Tailnet policy** (Access controls; the Owner approves it): `nodeAttrs`: `{"target": ["tag:bot-hq"], "attr": ["funnel"]}`. By itself it opens nothing, but from then on this node may open its ports 443, 8443 and 10000 to the internet.
@@ -28,14 +30,14 @@ sudo docker exec -i ops-bot-hq-bot-hq-1 node deploy/ops/status-bot.mjs add "<nam
 
 ## Undo
 
-Each works alone and at once:
+Each works alone and at once. Only the first cuts off every Bot of the door; the second only the named one:
 
 ```sh
 # the internet has no way in any more
 sudo docker exec bot-hq-ts-1 tailscale funnel --https=8443 off
 # the key is worth nothing any more
 sudo docker exec ops-bot-hq-bot-hq-1 node deploy/ops/status-bot.mjs remove "<name>"
-# nothing is left on the other computer
+# on the other computer, as root: nothing is left there, and its Hermes is not touched
 supervisorctl stop bot-status; supervisorctl remove bot-status; rm -rf /opt/bot-status /etc/supervisor/conf.d/bot-status.conf /var/log/bot-status.log*
 ```
 
