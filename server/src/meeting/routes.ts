@@ -116,14 +116,16 @@ meetingApi.post('/session', ...meetingRequest(16 * 1024, 6), async (c) => {
     return c.json({ error: 'Bot unavailable' }, 409);
   }
 
+  const designed = provider.designed?.(voice);
   return c.json({
     call_id: beginCall(current, provider.id, kind),
     provider: provider.id,
     client_secret: secret.clientSecret,
     ws_url: provider.websocketUrl(model),
     model,
-    voice,
-    instructions: voiceInstructions(bot.user_id, bot, settingsOf(bot).language, kind === 'call'),
+    voice: designed ? { id: voice } : voice,
+    instructions: voiceInstructions(bot.user_id, bot, settingsOf(bot).language, kind === 'call')
+      + (designed ? `\n\n# How your voice sounds (not which language you speak)\n${designed}` : ''),
     tools: MEETING_TOOLS,
     sample_rate: SAMPLE_RATE,
     ...(ears && earsSecret && { ears: { client_secret: earsSecret.clientSecret, ws_url: ears.websocketUrl(ears.models[0]), model: ears.models[0] } }),

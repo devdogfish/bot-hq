@@ -20,6 +20,8 @@ export interface VoiceProvider {
   /** Whether it stays silent by itself until it is asked, as a booked meeting with guests needs. Without that the Agent's call service has to keep it silent. */
   meetings: boolean;
   listVoices(): Promise<VoiceOption[]>;
+  /** What a voice designed for the Owner is described as; undefined for a ready-made one. */
+  designed?(voice: string): string | undefined;
   secret(): Promise<VoiceSecret | null>;
   websocketUrl(model: string): string;
   /** A sample as mp3; without it the settings offer none. */

@@ -73,6 +73,28 @@ test('a Bot changes its voice and gets the old one back', async () => {
   assert.deepEqual([bot.voice, bot.voiceModel], ['stone', 'gpt-live-1.1']);
 });
 
+test('a voice designed for the Owner is chosen by its name and spoken with its description, in calls and meetings', async () => {
+  const { providers } = await (await app.request('/api/voice/options', { headers: { cookie: 'bothq_session=browser' } })).json();
+  // A Bot of its own: sessions are counted per Bot and minute.
+  db.prepare("INSERT INTO bots (id, user_id, name, instructions, voice, created_at, updated_at) VALUES ('don', 'owner', 'Tyler', '', 'atlas', 0, 0)").run();
+  const { voices } = providers.find(({ id }) => id === 'gpt-live');
+  const don = voices.find(({ name }) => name === 'The Don');
+  assert.match(don.id, /^voice_/);
+  const set = (body) => send('PATCH', '/api/bots/don', body, { cookie: 'bothq_session=browser' });
+  const start = (body) => send('POST', '/api/meeting/session', body, { authorization: `Bearer ${mcpToken('don')}` });
+  await set({ voiceProvider: 'gpt-live' });
+  await set({ voice: don.id });
+  for (const body of [{ kind: 'call' }, { silent: true }]) {
+    const session = (await start(body)).body;
+    assert.deepEqual(session.voice, { id: don.id });
+    assert.match(session.instructions, /never needs to shout/);
+  }
+  await set({ voice: 'stone' });
+  const plain = (await start({ kind: 'call' })).body;
+  assert.equal(plain.voice, 'stone');
+  assert.doesNotMatch(plain.instructions, /never needs to shout/);
+});
+
 test('a call speaks with it, a meeting with guests keeps the voice that can be silent', async () => {
   const { body: call } = await agent('session', { kind: 'call' });
   assert.deepEqual([call.provider, call.model, call.voice], ['gpt-live', 'gpt-live-1.1', 'stone']);

@@ -88,6 +88,15 @@ export function attachLiveRelay(server: Server) {
   });
 }
 
+/**
+ * Voices designed from a description in the account of HQ_GPT_LIVE_KEY (docs: api/docs/guides/custom-voices, 2026-12). A session
+ * takes them as an object, and with their description in the instructions. To add one: its id, a name and that same description.
+ */
+const DESIGNED = [{
+  id: 'voice_6b345d1ecfe0819193ce062a98136caa', name: 'The Don', gender: 'male',
+  about: 'An old, dangerous, very powerful man who never needs to shout. Very low, quiet, dark, velvety and slightly hoarse voice, long pauses, every word weighed. Neutral American accent. Calm menace and dry humour. Man, about 65 years old, adult. Recorded close, dry room, clean. He speaks English.',
+}];
+
 // OpenAI's list has no endpoint (docs: api/docs/guides/live-conversations#voice-options, 2026-12).
 const VOICES: VoiceOption[] = ([
   ['gleam', 'Gleam', 'American', 'f'], ['meridian', 'Meridian', 'American', 'm'], ['halo', 'Halo', 'British', 'f'],
@@ -114,7 +123,8 @@ export const gptLiveProvider: VoiceProvider = {
   models: ['gpt-live-1.2', 'gpt-live-1.1'],
   // It decides itself when to speak, and nothing can switch that off.
   meetings: false,
-  listVoices: async () => VOICES,
+  listVoices: async () => [...DESIGNED.map(({ about: _, ...voice }) => voice), ...VOICES],
+  designed: (voice) => DESIGNED.find(({ id }) => id === voice)?.about,
   secret: async () => newTicket(),
   // The address the Agents reach this server at, beside the MCP endpoint.
   websocketUrl: () => env.mcpBaseUrl.replace(/^http/, 'ws') + PATH,
