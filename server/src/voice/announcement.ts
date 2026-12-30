@@ -101,6 +101,20 @@ Say the line once when you are told to, then stay silent for good.`;
 
 const NUMBERS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
 const ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth', 'sixteenth', 'seventeenth', 'eighteenth', 'nineteenth', 'twentieth'];
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+/** Every number that is said: "tenth", "10", "ninety-two". More than that he has no reason to say. */
+function numbersIn(said: string[]): number[] {
+  const all: number[] = [];
+  for (const [i, word] of said.entries()) {
+    const ten = TENS.indexOf(word.replace(/ieth$/, 'y')), unit = Math.max(NUMBERS.indexOf(word), ORDINALS.indexOf(word));
+    if (/^\d/.test(word)) all.push(parseInt(word, 10));
+    else if (/^(hundred|thousand|million)/.test(word)) all.push(Infinity);
+    else if (ten > 1) all.push(ten * 10);
+    else if (unit > 0 && unit < 10 && i > 0 && TENS.indexOf(said[i - 1]) > 1) all.push(all.pop()! + unit);
+    else if (unit >= 0) all.push(unit);
+  }
+  return all;
+}
 const CAPITALS = new Set(['i', 'attention', 'trevor', 'ops', 'quantself', 'quant', 'self', 'bot', 'hq', 'office', 'trading']);
 const plain = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
@@ -113,14 +127,13 @@ export function faultOf(words: string, seconds: number, { app, titles }: Release
   if (/[@$€£%/\\]|\w\.\w{2,}/.test(words)) return 'an amount or an address';
   const said = plain(words);
   // "One" and "first" are said without counting.
-  if (said.some((word) => {
-    const count = /^\d+/.test(word) ? parseInt(word, 10) : Math.max(NUMBERS.indexOf(word), ORDINALS.indexOf(word));
-    return (/^\d/.test(word) || count > 1) && !numbers.includes(count);
-  })) return 'a number of its own';
+  if (numbersIn(said).some((count) => count > 1 && !numbers.includes(count))) return 'a number of its own';
   // A name: a capital inside a sentence.
   if (words.split(/[.!?]+/).some((sentence) => (sentence.match(/[\p{L}\p{N}]+/gu) ?? []).slice(1).some((word) => /^\p{Lu}/u.test(word) && !CAPITALS.has(word.toLowerCase()) && !['H', 'Q'].includes(word)))) return 'a name';
   const line = ` ${said.join(' ')} `;
   for (const title of titles) {
+    // One that begins a sentence is known by how the title writes it.
+    if ((title.match(/[\p{L}\p{N}]+/gu) ?? []).slice(1).some((word) => /^\p{Lu}\p{Ll}{2,}/u.test(word) && !CAPITALS.has(word.toLowerCase()) && words.match(/[\p{L}\p{N}]+/gu)?.includes(word))) return 'a name';
     const read = plain(title);
     for (let i = 0; i + 4 <= read.length; i++) if (line.includes(` ${read.slice(i, i + 4).join(' ')} `)) return 'a title read out';
   }

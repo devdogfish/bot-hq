@@ -163,7 +163,10 @@ test('the words are checked: how many, the app, numbers, names, amounts and titl
   assert.match(fault('The office is live and I want every single one of you back at work now please.'), /words/);
   assert.match(fault('Trading is live. Back to work.'), /name the app/);
   assert.match(fault('The office is live. Third time today.', {}, [4]), /number/);
+  assert.match(fault('The office is live. Fifty times today.', {}, [4]), /number/);
+  assert.equal(fault('The office is live. Ninety-two today. Enough.', {}, [92]), null);
   assert.match(fault('The office is live. Tell Kristina to sit down.'), /a name/);
+  assert.match(fault('The office is live. Kristina may sit down.', { titles: ['The page of Kristina loads'] }), /a name/);
   assert.match(fault('The office is live. That cost $5.'), /amount/);
   assert.match(fault('The office is live. See girke.dev now.'), /address/);
   assert.match(fault('The office is live. Food is round and layered.'), /title/);
