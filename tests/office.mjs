@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { Hono } from 'hono';
 
 Object.assign(process.env, { DB_PATH: ':memory:', SESSION_SECRET: 'office-test', HQ_LOCAL_ENGINES: '0', HQ_HOST: '127.0.0.1',
-  HQ_TAILSCALE_OWNER_LOGIN: 'owner@github', HQ_TAILSCALE_OWNER_EMAIL: 'owner@example.test' });
+  HQ_TAILSCALE_OWNER_LOGIN: 'owner@github', HQ_TAILSCALE_OWNER_EMAIL: 'owner@example.test',
+  HQ_CALLS_URL: 'https://quantself.test', HQ_CALLS_KEY: 'calls-key' });
 const { db } = await import('../server/dist/db.js');
 const { initSubagents } = await import('../server/dist/agent/subagents.js');
 const { officeApi } = await import('../server/dist/routes-office.js');
@@ -156,4 +157,91 @@ test('the browser may ask first, for this one address', async () => {
   assert.equal(response.headers.get('access-control-allow-origin'), OFFICE);
   assert.equal(response.headers.get('access-control-allow-headers'), 'content-type');
   assert.equal(response.headers.get('access-control-allow-credentials'), null);
+});
+
+const CALL = '/api/office/trevor/call';
+const VOICE = 'voice-0b0e0f4a-9f4c-4a6e-8a51-1d2f3c4b5a69';
+const JSON_TYPE = { 'content-type': 'application/json' };
+const call = (method, body, headers = {}) => app.request(CALL, { method, headers: { ...OWNER, ...JSON_TYPE, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+const report = { endedBy: 'owner', steps: { agentIn: 900, ended: 9000 } };
+const asked = [];
+let answer = () => Response.json({ id: VOICE, url: 'wss://livekit.test', token: 'jwt', agent: 'bot-trevor', agentName: 'Trevor' });
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const request = new Request(input, init);
+  if (!request.url.startsWith('https://quantself.test/')) return realFetch(input, init);
+  asked.push([new URL(request.url).pathname, await request.json()]);
+  return answer();
+};
+test.after(() => { globalThis.fetch = realFetch; });
+
+test('nobody else starts or ends a call, and nothing but Trevor can be named', async () => {
+  for (const headers of [{ origin: 'https://evil.example' }, { origin: `${OFFICE}.evil.example` }, { origin: 'https://bots.girke.dev' }, { origin: 'null' }, { origin: '' },
+    { 'tailscale-user-login': 'someone@github' }, { 'tailscale-user-login': '' }]) {
+    for (const response of [await call('POST', {}, headers), await call('DELETE', { id: VOICE, ...report }, headers), await ask({ ...OWNER, ...headers }, CALL, 'OPTIONS')]) {
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('access-control-allow-origin'), null);
+    }
+  }
+  for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'text/plain; application/json', '']) assert.equal((await call('POST', {}, { 'content-type': type })).status, 415);
+  for (const body of ['', 'null', '[]', '1', { agent: 'stacy' }, { botId: 's' }, { record: false }]) assert.equal((await call('POST', body)).status, 400);
+  for (const [method, path] of [['GET', CALL], ['PUT', CALL], ['POST', `${CALL}/end`], ['POST', '/api/office/stacy/call'], ['POST', '/api/calls'], ['POST', `/api/calls/${VOICE}/end`], ['GET', '/api/voice/options']]) {
+    assert([401, 404].includes((await app.request(path, { method, headers: { ...OWNER, ...JSON_TYPE }, ...(method === 'GET' ? {} : { body: '{}' }) })).status), `${method} ${path}`);
+  }
+  // A call that the office did not start.
+  assert.equal((await call('DELETE', { id: VOICE, ...report })).status, 404);
+  setBotPaused('t', true);
+  assert.equal((await call('POST', {})).status, 409);
+  setBotPaused('t', false);
+  assert.deepEqual(asked, [], 'Quantself was not even asked');
+  const allowed = await ask(OWNER, CALL, 'OPTIONS');
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get('access-control-allow-methods'), 'POST, DELETE');
+});
+
+test('one call at a time, with the way into that call and nothing more, and only that one can be ended', async () => {
+  const { beginCall } = await import('../server/dist/voice/index.js');
+  asked.length = 0;
+  const both = await Promise.all([call('POST', {}), call('POST', {})]);
+  assert.deepEqual(both.map(({ status }) => status), [200, 409]);
+  assert.equal(both[0].headers.get('cache-control'), 'no-store');
+  assert.equal(both[0].headers.get('set-cookie'), null);
+  assert.deepEqual(await both[0].json(), { id: VOICE, url: 'wss://livekit.test', token: 'jwt', agent: 'bot-trevor' });
+  assert.match((await both[1].json()).error, /already/);
+  assert.deepEqual(asked, [['/api/v1/agent-calls', { agent: 'trevor' }]]);
+  beginCall({ id: 't', user_id: 'owner', name: 'Trevor' }, 'xai', 'call');
+  assert.equal((await call('POST', {})).status, 409);
+
+  for (const body of [{ id: VOICE }, { id: VOICE, endedBy: 'x', steps: {} }, { id: VOICE, ...report, transcript: 'x' }, { id: VOICE, endedBy: 'owner', steps: { ended: 'x' } }, { id: VOICE, endedBy: 'owner', steps: { more: 1 } }]) {
+    assert.equal((await call('DELETE', body)).status, 400);
+  }
+  assert.equal((await call('DELETE', { id: VOICE.replace('0b', '0c'), ...report })).status, 404);
+  assert.equal(asked.length, 1);
+  answer = () => new Response(null, { status: 204 });
+  assert.equal((await call('DELETE', { id: VOICE, ...report })).status, 200);
+  assert.deepEqual(asked[1], [`/api/v1/agent-calls/${VOICE}/end`, report]);
+
+  // His entry of the call just ended is still open, and is no reason against the next call. One from elsewhere is.
+  answer = () => Response.json({ message: 'internals' }, { status: 500 });
+  const refused = await call('POST', {});
+  assert.equal(refused.status, 503);
+  assert.doesNotMatch(JSON.stringify(await refused.json()), /internals/);
+  await new Promise((done) => setTimeout(done, 5));
+  beginCall({ id: 't', user_id: 'owner', name: 'Trevor' }, 'xai', 'call');
+  assert.equal((await call('POST', {})).status, 409);
+});
+
+test('a call that nobody hangs up ends by itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 3 * 3600_000 });
+  db.prepare("INSERT INTO bots (id, user_id, name, instructions, created_at, updated_at) VALUES ('t2', 'owner', 'Trevor', '', 0, 0)").run();
+  db.prepare("UPDATE bots SET archived_at=1 WHERE id='t'").run(); // so that no entry of the tests before is in the way
+  asked.length = 0;
+  answer = () => Response.json({ id: VOICE, url: 'wss://livekit.test', token: 'jwt', agent: 'bot-trevor' });
+  assert.equal((await call('POST', {})).status, 200);
+  t.mock.timers.tick(2 * 3600_000 - 1);
+  assert.equal(asked.length, 1);
+  t.mock.timers.tick(1);
+  t.mock.timers.reset();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(asked[1], [`/api/v1/agent-calls/${VOICE}/end`, { endedBy: 'owner', steps: { agentIn: 0, ended: 7200000 } }]);
 });

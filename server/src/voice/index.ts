@@ -66,7 +66,10 @@ interface ActiveCall {
 type CallToClose = Pick<ActiveCall, 'id' | 'botId' | 'seq' | 'generation' | 'startedAt' | 'tasks' | 'kind'> & { durationMs?: number };
 const calls = new Map<string, ActiveCall>();
 setMeetingLookup((botId) => [...calls.values()].find((c) => c.botId === botId)?.id);
-const CALL_TIMEOUT_MS = 2 * 3600_000;
+export const CALL_TIMEOUT_MS = 2 * 3600_000;
+
+/** When the calls and meetings this Bot is in began, wherever they were started. */
+export const callsSince = (botId: string) => [...calls.values()].filter((c) => c.botId === botId).map((c) => c.startedAt);
 
 export function ownCall(userId: string, botId: string, callId: string | undefined) {
   const call = callId ? calls.get(callId) : undefined;

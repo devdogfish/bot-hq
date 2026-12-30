@@ -34,33 +34,42 @@ async function quantself(path: string, body: unknown): Promise<Response | null> 
   }).catch(() => new Response(null, { status: 503 }));
 }
 
+type Refusal = { error: string; status: 404 | 409 | 502 | 503 };
+
+/** Whoever gets the answer is the Owner to the Agent. */
+export async function startCall(bot: { name: string; kind: string; paused: boolean; archived_at: number | null }): Promise<CallAccess | Refusal> {
+  if (bot.archived_at != null || bot.paused || bot.kind === 'room') return { error: `${bot.name} can’t take calls right now.`, status: 409 };
+  const response = await quantself('', { agent: agentId(bot.name) });
+  if (!response) return { error: 'Calls are not set up.', status: 503 };
+  if (!response.ok) {
+    const { message } = await response.json().catch(() => ({})) as { message?: string };
+    console.warn('[calls] Quantself refused a call:', response.status, message ?? '');
+    if (response.status === 404) return { error: `${bot.name} doesn’t take calls.`, status: 404 };
+    if (response.status === 409) return { error: message ?? `${bot.name} is already being called.`, status: 409 };
+    return { error: 'The call service did not answer. Try again.', status: 503 };
+  }
+  const call = callAccess.safeParse(await response.json().catch(() => null));
+  return call.success ? call.data : { error: 'The call service gave an unexpected answer.', status: 502 };
+}
+
+/** Ends the call for both sides (Quantself deletes the room) and hands on how it went. Again, or late: nothing. */
+export async function endCall(id: string, report: unknown): Promise<boolean> {
+  const response = await quantself(`/${id}/end`, report);
+  if (!response?.ok) console.warn('[calls] Quantself did not end a call:', response?.status ?? 'not set up');
+  return !!response?.ok;
+}
+
 callsApi.post('/', async (c) => {
   c.header('Cache-Control', 'no-store');
   const body = await c.req.json<{ botId?: unknown } | null>().catch(() => null);
   const bot = typeof body?.botId === 'string' ? getBotRow(body.botId) : null;
   if (!bot || bot.user_id !== c.get('user').id) return c.json({ error: 'not found' }, 404);
-  if (bot.archived_at != null || bot.paused || bot.kind === 'room') return c.json({ error: `${bot.name} can’t take calls right now.` }, 409);
-
-  const response = await quantself('', { agent: agentId(bot.name) });
-  if (!response) return c.json({ error: 'Calls are not set up.' }, 503);
-  if (!response.ok) {
-    const { message } = await response.json().catch(() => ({})) as { message?: string };
-    console.warn('[calls] Quantself refused a call:', response.status, message ?? '');
-    if (response.status === 404) return c.json({ error: `${bot.name} doesn’t take calls.` }, 404);
-    if (response.status === 409) return c.json({ error: message ?? `${bot.name} is already being called.` }, 409);
-    return c.json({ error: 'The call service did not answer. Try again.' }, 503);
-  }
-  const call = callAccess.safeParse(await response.json().catch(() => null));
-  if (!call.success) return c.json({ error: 'The call service gave an unexpected answer.' }, 502);
-  return c.json(call.data satisfies CallAccess);
+  const call = await startCall(bot);
+  return 'error' in call ? c.json({ error: call.error }, call.status) : c.json(call);
 });
 
-/** Ends the call for both sides (Quantself deletes the room) and hands on how it went. Again, or late: nothing. */
 callsApi.post('/:id/end', async (c) => {
   const id = c.req.param('id');
   if (!/^voice-[0-9a-f-]{36}$/.test(id)) return c.json({ error: 'not found' }, 404);
-  const response = await quantself(`/${id}/end`, await c.req.json().catch(() => ({})));
-  if (response?.ok) return c.json({ ok: true });
-  console.warn('[calls] Quantself did not end a call:', response?.status ?? 'not set up');
-  return c.json({ error: 'Could not end the call.' }, 502);
+  return await endCall(id, await c.req.json().catch(() => ({}))) ? c.json({ ok: true }) : c.json({ error: 'Could not end the call.' }, 502);
 });
