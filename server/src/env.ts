@@ -31,6 +31,8 @@ export const env = {
   /** The Bot HQ account those devices sign in to. */
   tailscaleOwnerEmail: process.env.HQ_TAILSCALE_OWNER_EMAIL?.trim().toLowerCase() || '',
   port: Number(process.env.PORT ?? 8787),
+  /** The loopback port that the internet reaches through Funnel (status-door.ts); 0: none. */
+  statusPort: Number(process.env.HQ_STATUS_PORT ?? 0),
   appUrl: process.env.APP_URL ?? 'http://localhost:5173',
   xaiKey: process.env.XAI_API_KEY ?? '',
   xaiModel: process.env.XAI_MODEL ?? 'grok-4.7',

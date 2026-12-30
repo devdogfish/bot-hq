@@ -55,6 +55,14 @@ CREATE TABLE IF NOT EXISTS bots (
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+-- Bots of which only the office shows whether they work (status-door.ts). Made and removed by deploy/ops/status-bot.mjs.
+CREATE TABLE IF NOT EXISTS status_bots (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  key_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rows (
   bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
   generation INTEGER NOT NULL,

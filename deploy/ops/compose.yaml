@@ -16,6 +16,7 @@ services:
     environment:
       HQ_HOST: 127.0.0.1
       PORT: "18787"
+      HQ_STATUS_PORT: "18788"
       DEV_LOGIN: "0"
       HQ_LOCAL_ENGINES: "0"
       HQ_DATA_DIR: /var/lib/bot-hq/data

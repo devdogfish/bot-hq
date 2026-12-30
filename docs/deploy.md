@@ -18,6 +18,7 @@ sudo tailscale serve --bg --https=8787 --set-path=/mcp http://127.0.0.1:18787/mc
 sudo tailscale serve --bg --https=8787 --set-path=/api/meeting http://127.0.0.1:18787/api/meeting
 ```
 
+- **The status door**, the one route that the internet may reach once it is turned on: [status-door.md](status-door.md).
 - **`vendor/`** holds the two `@quantself` packages, because the builder has no way to Quantself. For a new version put its
   file from `https://qs.girke.dev/api/packages/` there and change `package.json` and the lock file.
 

@@ -12,6 +12,7 @@ import { hub } from './lib/hub.js';
 import { LOOPBACK } from './lib/auth.js';
 import { libraryName, libraryPath } from './library.js';
 import { presenceOf } from './presence.js';
+import { heardStatusBots } from './status-door.js';
 import { cannotTake, postOwnerMessage } from './routes.js';
 import { getBotRow, getRow, listBots } from './store.js';
 import type { RowBody, ServerEvent } from './types.js';
@@ -20,7 +21,8 @@ import { CALL_TIMEOUT_MS, callsSince } from './voice/index.js';
 
 /**
  * What the office's page (https://office.girke.dev) may do here, and nothing else:
- * - GET /bots (devdogfish/office#35): of each Bot its name, whether it works or waits for the Owner, and since when.
+ * - GET /bots (devdogfish/office#35): of each Bot its name, whether it works or waits for the Owner, and since when. One on
+ *   somebody else's computer (status-door.ts) is only there while its computer tells.
  * - GET /trevor (devdogfish/office#26): the Owner's conversation with Trevor, and each change of it.
  * - POST /trevor: a message from the Owner to Trevor, the same as one typed in Bot HQ.
  * - POST /trevor/approval: the Owner's decision on something Trevor asked to be allowed, the same as on the card here.
@@ -84,7 +86,7 @@ officeApi.get('/bots', (c) => {
     const now = JSON.stringify(listBots(ownerId).filter((bot) => bot.archivedAt === null && bot.kind !== 'room').map(({ id, name }) => {
       const { state, since } = presenceOf(id);
       return { name, state, since };
-    }));
+    }).concat(heardStatusBots(ownerId)));
     if (now === told) return null;
     return (told = now);
   });

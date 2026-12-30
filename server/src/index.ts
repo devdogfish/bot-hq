@@ -25,6 +25,7 @@ import { closeInterruptedMeetings } from './voice/index.js';
 import { attachLiveRelay } from './voice/gpt-live.js';
 import { hooksApi } from './routes-hooks.js';
 import { officeApi } from './routes-office.js';
+import { statusDoor } from './status-door.js';
 import { resumeEventRoutines } from './events.js';
 import { initEngines, syncPersona } from './engine.js';
 import { emitBot } from './store.js';
@@ -73,6 +74,7 @@ if (fs.existsSync(webDist)) {
 }
 
 const server = serve({ fetch: app.fetch, port: env.port, hostname: env.host }, (info) => console.log(`[bothq] server on http://localhost:${info.port}`));
+if (env.statusPort) serve({ fetch: statusDoor.fetch, port: env.statusPort, hostname: '127.0.0.1' });
 attachVncRelay(server as unknown as Server);
 attachLiveRelay(server as unknown as Server);
 // Muse (Quantself ADR 0115): its Bot appears once Muse is configured.
