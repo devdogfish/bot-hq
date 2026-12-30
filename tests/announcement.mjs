@@ -28,7 +28,7 @@ sockets.on('connection', (ws, req) => {
     if (event.type === 'session.start') {
       session.start = event.session;
       const param = refusedField(event.session) ?? (line.refuses ? 'model' : undefined);
-      if (param) return tell('error', { error: { code: 'invalid_type', param, message: 'a secret detail' }, client_event_id: event.event_id });
+      if (param) return tell('error', { error: { code: line.code ?? 'invalid_type', param, message: 'a secret detail' }, client_event_id: event.event_id });
       tell('session.started', { session: { id: 'live_1' } });
     } else if (event.type === 'session.instructions.append') { session.told++; session.before = session.heard; }
     else if (event.type === 'session.input_audio.append') {
@@ -119,7 +119,9 @@ test('only the facts of a release are taken, and only of the known apps', async 
 test('what must not be heard is not given out, and not paid for twice', async () => {
   const good = line;
   for (const [bad, why] of [[{ words: 'Attention. New version is live. Back to work.', seconds: 3 }, 'checking the words: does not name the app'], [{ words: 'The office is live. It took nine tries.', seconds: 3 }, 'checking the words: a number of its own'],
-    [{ ...good, seconds: 6 }, 'checking the words: 6.6 s'], [{ ...good, seconds: 7 }, 'speaking: speaks longer than 7 s'], [{ refuses: true }, 'starting the session: GPT-Live says invalid_type, model, start']]) {
+    [{ ...good, seconds: 6 }, 'checking the words: 6.6 s'], [{ ...good, seconds: 7 }, 'speaking: speaks longer than 7 s'], [{ refuses: true }, 'starting the session: GPT-Live says invalid_type, model, start'],
+    // An account with no credits left: refused at once, the page plays its recording.
+    [{ refuses: true, code: 'credit_balance_exhausted' }, 'starting the session: GPT-Live says credit_balance_exhausted, model, start']]) {
     line = bad;
     const one = facts(), before = sessions.length;
     const answer = await ask(one);
